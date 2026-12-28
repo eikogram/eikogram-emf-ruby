@@ -87,6 +87,8 @@ use crate::Document;
 /// A rendering failure: the reference renderer's raised conditions.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RenderFailure {
+    /// The parser could only recover part of the record stream.
+    Decode(String),
     /// A header dimension or output option was non-finite/non-positive.
     Dimension(String),
     /// The metafile exceeded the bounded record count.
@@ -94,16 +96,15 @@ pub enum RenderFailure {
 }
 
 impl From<crate::ParseFailure> for RenderFailure {
-    fn from(_failure: crate::ParseFailure) -> Self {
-        // Kept for completeness: parse happens before render.
-        RenderFailure::Dimension("parse failure".to_string())
+    fn from(failure: crate::ParseFailure) -> Self {
+        RenderFailure::Decode(failure.to_string())
     }
 }
 
 impl std::fmt::Display for RenderFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            RenderFailure::Dimension(msg) => write!(f, "{msg}"),
+            RenderFailure::Decode(msg) | RenderFailure::Dimension(msg) => write!(f, "{msg}"),
             RenderFailure::ResourceLimit { limit } => {
                 write!(f, "record count exceeds the bounded limit {limit}")
             }
@@ -120,8 +121,10 @@ impl std::error::Error for RenderFailure {}
 
 impl ToDrawing for Document {
     fn to_drawing(&self) -> Result<Drawing, LossReport> {
-        render(self, &RenderOptions::default())
-            .map_err(|failure| LossReport::loss("emf-render", failure.to_string()))
+        render(self, &RenderOptions::default()).map_err(|failure| match failure {
+            RenderFailure::Decode(msg) => LossReport::loss("emf-parse", msg),
+            other => LossReport::loss("emf-render", other.to_string()),
+        })
     }
 }
 

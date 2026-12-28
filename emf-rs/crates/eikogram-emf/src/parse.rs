@@ -143,18 +143,10 @@ fn read_header(
         return Err(ParseFailure::BadHeaderType { found: record_type });
     }
     let n_size = reader.u32()?;
-    // Optional fields exist when nSize exceeds 88 / 100, and must fit inside it.
-    let minimum = if n_size > 100 {
-        108
-    } else if n_size as usize > HEADER_FIXED_BYTES {
-        100
-    } else {
-        HEADER_FIXED_BYTES as u32
-    };
-    if n_size < minimum {
+    if (n_size as usize) < HEADER_FIXED_BYTES {
         return Err(ParseFailure::HeaderSizeTooSmall {
             declared: n_size,
-            minimum,
+            minimum: HEADER_FIXED_BYTES as u32,
         });
     }
     budget.check_record_bytes(n_size as usize)?;
@@ -190,7 +182,28 @@ fn read_header(
     let device = size(reader)?;
     let millimeters = size(reader)?;
 
-    let pixel_format = if n_size > 88 {
+    // nSize includes the UTF-16 description. Only a description wholly
+    // inside this record can delimit the optional fixed fields.
+    let fields_end = if n_description != 0
+        && off_description >= HEADER_FIXED_BYTES as u32
+        && u64::from(off_description) + 2 * u64::from(n_description) <= u64::from(n_size)
+    {
+        off_description
+    } else {
+        n_size
+    };
+    let minimum = match fields_end {
+        88 => 88,
+        89..=100 => 100,
+        _ => 108,
+    };
+    if fields_end < minimum {
+        return Err(ParseFailure::HeaderSizeTooSmall {
+            declared: fields_end,
+            minimum,
+        });
+    }
+    let pixel_format = if fields_end >= 100 {
         Some(PixelFormatFields {
             cb_pixel_format: reader.u32()?,
             off_pixel_format: reader.u32()?,
@@ -199,7 +212,7 @@ fn read_header(
     } else {
         None
     };
-    let micrometers = if n_size > 100 {
+    let micrometers = if fields_end >= 108 {
         Some(size(reader)?)
     } else {
         None

@@ -33,12 +33,25 @@ const MAX_RECORDS: u64 = 1_000_000;
 ///
 /// # Errors
 ///
-/// Fails on header/output dimension validation (the reference renderer's
-/// raised conditions) or an over-limit record count.
+/// Fails on incomplete framing, invalid dimensions or an over-limit record count.
 pub fn render(
     document: &crate::Document,
     options: &RenderOptions,
 ) -> Result<Drawing, super::RenderFailure> {
+    // Inspection can retain an unframed tail, but rendering its prefix would
+    // silently turn a damaged stream into a partial drawing.
+    if let Some(fault) = document.diagnostics().last() {
+        if fault.kind != crate::DiagnosticKind::InvalidRecordPayload {
+            return Err(super::RenderFailure::Decode(format!(
+                "EMF record at offset {}: {:?}",
+                fault.offset, fault.kind
+            )));
+        }
+    }
+    if !document.has_eof() {
+        return Err(super::RenderFailure::Decode("missing EMR_EOF".into()));
+    }
+
     let header = document.header();
     let bounds = header.bounds;
     let fix_broken_y =
