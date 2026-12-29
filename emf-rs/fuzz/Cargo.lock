@@ -28,9 +28,9 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "eikogram"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "99299f34e318b05063659a8f7b9b27c974d7cff38016e6026cc99fa12945325c"
+checksum = "752013d1692ef572c40d7bb28375449d0355b400bf9541977a4fb979e0417fa3"
 
 [[package]]
 name = "eikogram-emf"
@@ -49,18 +49,24 @@ dependencies = [
 
 [[package]]
 name = "eikopixel"
-version = "0.2.0"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7166883fea258cdf3476ede0d6ebaa67107f12637b35e16e70abcbecda1c72c"
 
 [[package]]
 name = "eikopixel-dib"
-version = "0.2.0"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b78d4009d2a7ced8d8f65487a4a2293df15f7cb53ef97151dac334424d8e004"
 dependencies = [
  "eikopixel",
 ]
 
 [[package]]
 name = "eikopixel-png"
-version = "0.3.0"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3dfcf1f67da70f3851d729f5ca2708fb21fcb39a798d391e5633aec5cd2eb293"
 dependencies = [
  "eikopixel",
  "libz-sys",
