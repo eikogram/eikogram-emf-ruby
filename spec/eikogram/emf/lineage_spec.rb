@@ -43,12 +43,13 @@ RSpec.describe "emf-rs lineage manifest" do
     expect(settled_sync_direction?("upstream-mirror", crates)).to be(false)
   end
 
-  it "limits the sync direction to the current pin or a settled direction" do
-    settled = satisfy("a settled direction consistent with crate origins") do |direction|
-      settled_sync_direction?(direction, manifest["crates"])
-    end
-    # Remove the interim value when the maintainer selects the direction for #105.
-    expect(manifest["sync_direction"]).to eq("undecided: interim pin").or(settled)
+  it "requires a settled sync direction consistent with the manifest's crate origins" do
+    expect(settled_sync_direction?(manifest["sync_direction"], manifest["crates"])).to be(true)
+  end
+
+  it "cites the c3 divergence report in the sync direction rationale" do
+    rationale = File.read(manifest_path)[/^# (.+)\nsync_direction:/, 1]
+    expect(rationale).to match(/\b(?:c3|1782-03|mycroft)\b/i)
   end
 
   it "classifies every workspace member and nothing else" do
@@ -174,17 +175,19 @@ RSpec.describe "emf-rs lineage manifest" do
       expect(lanes.dig("record_abi", "markers")).to eq(%w[emf_rs_version emf_record_payload])
     end
 
+    let(:readme) { File.read(File.join(root, "README.adoc")) }
+    let(:lineage_section) { readme[/^==== Native lineage\n(.*?)(?=^==+ |\z)/m, 1] }
+
     it "documents every lane and its lineage in the README Native lineage section" do
-      readme = File.read(File.join(root, "README.adoc"))
       expect(readme).to include("emf-rs/LINEAGE.yml")
       intro = readme[/\A.*?\n\n(.*?)\n\n/m, 1]
       status_bullet = readme[/^\* \*\*Native backend\*\*:.*?(?=^\* |^$)/m]
       [intro, status_bullet].each do |claim|
         expect(claim).to include("<<Native lineage>>")
       end
-      section = readme[/^==== Native lineage\n(.*?)(?=^==+ |\z)/m, 1]
+      section = lineage_section
       expect(section).not_to be_nil
-      expect(section).to include("emf-rs/LINEAGE.yml", manifest["sync_direction"])
+      expect(section).to include("emf-rs/LINEAGE.yml")
       lanes.each do |name, lane|
         row = section.lines.find { |line| line.start_with?("|`#{name}`") }
         expect(row).not_to be_nil, "README Native lineage has no row for lane #{name}"
@@ -197,6 +200,11 @@ RSpec.describe "emf-rs lineage manifest" do
           expect(cells).to include(lane["upstream"])
         end
       end
+    end
+
+    it "states the settled manifest direction in the README Native lineage section" do
+      expect(lineage_section).not_to include("undecided")
+      expect(lineage_section).to include(manifest["sync_direction"])
     end
   end
 end
