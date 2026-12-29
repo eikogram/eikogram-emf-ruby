@@ -6,9 +6,11 @@ use std::collections::HashMap;
 
 use eikogram::{
     Arrangement, BaselineMode, Canvas, ClipDef, ClipShape, Color, CoordJoin, Dash, Draw, DrawBody,
-    Drawing, Fill, FillStyle, HatchPatternDef, HatchStyle, ImageArrangement, ImageDraw, Item,
-    LineCap, LineJoin, Matrix, PathDraw, PathGeometry, PathPaint, Preamble, Raster, RasterFormat,
-    RasterPatternDef, Segment, ShapeDraw, ShapeKind, Stroke, TextAnchor, TextDraw, Width,
+    Drawing, Fill, FillStyle, Gradient, GradientKind, GradientPoint, GradientSpread, GradientStop,
+    GradientUnits, HatchPatternDef, HatchStyle, ImageArrangement, ImageDraw, Item, LineCap,
+    LineJoin, LossReport, Matrix, PathDraw, PathGeometry, PathPaint, Preamble, Raster,
+    RasterFormat, RasterPatternDef, Segment, ShapeDraw, ShapeKind, Stroke, TextAnchor, TextDraw,
+    Width,
 };
 
 use super::analysis::{self, PathAction, PathAnalysis, PathTransform};
@@ -29,6 +31,15 @@ pub struct RenderOptions {
 
 const MAX_RECORDS: u64 = 1_000_000;
 
+/// The rendered drawing plus the loss report of what the drawing model
+/// cannot express (a gradient mesh other than a single linear rectangle
+/// gradient).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProjectedDrawing {
+    pub drawing: Drawing,
+    pub loss: LossReport,
+}
+
 /// Renders an EMF metafile model into a VIM drawing.
 ///
 /// # Errors
@@ -39,6 +50,21 @@ pub fn render(
     document: &crate::Document,
     options: &RenderOptions,
 ) -> Result<Drawing, super::RenderFailure> {
+    render_with_loss(document, options).map(|projected| projected.drawing)
+}
+
+/// Renders an EMF metafile model into a VIM drawing together with the loss
+/// report: records whose paint the drawing model cannot express are dropped
+/// from the drawing and recorded in the report.
+///
+/// # Errors
+///
+/// Fails on header/output dimension validation (the reference renderer's
+/// raised conditions) or an over-limit record count.
+pub fn render_with_loss(
+    document: &crate::Document,
+    options: &RenderOptions,
+) -> Result<ProjectedDrawing, super::RenderFailure> {
     let header = document.header();
     let bounds = header.bounds;
     let fix_broken_y =
@@ -104,12 +130,16 @@ pub fn render(
         hatch_counter: 0,
         pending_hint: None,
         hint: None,
+        loss: LossReport::faithful(),
     };
     walker.walk(document, records);
     walker.finish();
-    Ok(Drawing {
-        canvas: walker.canvas,
-        items: walker.items,
+    Ok(ProjectedDrawing {
+        drawing: Drawing {
+            canvas: walker.canvas,
+            items: walker.items,
+        },
+        loss: walker.loss,
     })
 }
 
@@ -219,6 +249,7 @@ struct Walker {
     hatch_counter: u32,
     pending_hint: Option<DrawingHint>,
     hint: Option<DrawingHint>,
+    loss: LossReport,
 }
 
 impl Walker {
@@ -780,7 +811,7 @@ impl Walker {
                 let region = self.dc.clip_region.clone();
                 self.emit_clip_def(&region);
             }
-            crate::RecordData::GradientFill(_) => {}
+            crate::RecordData::GradientFill(gradient) => self.visit_gradient_fill(gradient),
             crate::RecordData::FillRgn { .. } => {}
             crate::RecordData::FrameRgn { .. } => {}
             crate::RecordData::InvertRgn { .. } => {}
@@ -796,6 +827,95 @@ impl Walker {
             // Records without reference handlers fall through silently.
             _ => {}
         }
+    }
+
+    // --- gradient fills ---
+
+    /// EMR_GRADIENTFILL (MS-EMF 2.3.5.12): a single-rectangle mesh projects
+    /// onto a linear gradient fill on the bounds rectangle; any other mesh
+    /// (a multi-rectangle mesh or a triangle mesh) cannot be expressed by the
+    /// drawing model's linear/radial gradients and is recorded as a loss.
+    fn visit_gradient_fill(&mut self, gradient: &crate::GradientFill) {
+        let Some(fill) = self.project_gradient_fill(gradient) else {
+            self.loss.push(
+                "gradient-mesh-unsupported",
+                "a gradient fill whose mesh is not a single linear rectangle gradient is dropped",
+            );
+            return;
+        };
+        let (lt_x, lt_y, rb_x, rb_y) = self.cal_box(&gradient.bounds);
+        let dim_x = rb_x - lt_x;
+        let mut dim_y = rb_y - lt_y;
+        let mut lt_y = lt_y;
+        if self.fix_broken_y && dim_y < 0.0 {
+            dim_y = -dim_y;
+            lt_y -= dim_y;
+        }
+        self.items.push(Item::Draw(Draw {
+            body: DrawBody::Shape(ShapeDraw {
+                kind: ShapeKind::Rect {
+                    x: lt_x,
+                    y: lt_y,
+                    width: dim_x,
+                    height: dim_y,
+                },
+            }),
+            paint: PathPaint {
+                fill: Some(Fill::gradient(fill)),
+                stroke: None,
+                clip: None,
+                stroke_from_fill: false,
+                opacity: 1.0,
+            },
+            arrangement: Arrangement::RegionFillFirst,
+            ..Default::default()
+        }));
+    }
+
+    /// The `EMR_GRADIENTFILL` mesh as a linear gradient in output-space
+    /// coordinates: the two vertex colours become the 0.0 and 1.0 stops on
+    /// the rectangle mesh's axis. Returns `None` for the meshes the model
+    /// cannot express.
+    fn project_gradient_fill(&self, gradient: &crate::GradientFill) -> Option<Gradient> {
+        let crate::GradientMesh::Rectangles {
+            vertical,
+            rectangles,
+            ..
+        } = &gradient.mesh
+        else {
+            return None;
+        };
+        if rectangles.len() != 1 {
+            return None;
+        }
+        let [ul_index, br_index] = *rectangles.first()?;
+        let ul = gradient.vertices.get(ul_index as usize)?;
+        let br = gradient.vertices.get(br_index as usize)?;
+        let ul_x = self.cal_x(i64::from(ul.position.x));
+        let ul_y = self.cal_y(i64::from(ul.position.y));
+        let br_x = self.cal_x(i64::from(br.position.x));
+        let br_y = self.cal_y(i64::from(br.position.y));
+        let (start, end) = if *vertical {
+            (
+                GradientPoint::new(ul_x, ul_y),
+                GradientPoint::new(ul_x, br_y),
+            )
+        } else {
+            (
+                GradientPoint::new(ul_x, ul_y),
+                GradientPoint::new(br_x, ul_y),
+            )
+        };
+        Some(Gradient {
+            kind: GradientKind::Linear { start, end },
+            units: GradientUnits::UserSpaceOnUse,
+            spread: GradientSpread::Pad,
+            transform: None,
+            stops: vec![
+                GradientStop::opaque(0.0, tri_vertex_color(ul)),
+                GradientStop::opaque(1.0, tri_vertex_color(br)),
+            ],
+        })
     }
 
     // --- object table ---
@@ -852,6 +972,7 @@ impl Walker {
             stroke: Some(self.resolve_raw_stroke()),
             clip: self.dc.clip_id,
             stroke_from_fill: false,
+            opacity: 1.0,
         }
     }
 
@@ -865,6 +986,7 @@ impl Walker {
                 },
                 _ => FillStyle::Solid { color: brush.color },
             },
+            opacity: 1.0,
         })
     }
 
@@ -892,6 +1014,7 @@ impl Walker {
             dash: self.resolve_dash_scaled(),
             cap: resolve_cap(pen.style),
             join: resolve_join(pen.style, self.scaling * self.dc.miter_limit),
+            opacity: 1.0,
         }
     }
 
@@ -933,6 +1056,7 @@ impl Walker {
         if brush.is_null() {
             return Some(Fill {
                 style: FillStyle::None,
+                opacity: 1.0,
             });
         }
         if brush.style == 2 {
@@ -950,10 +1074,12 @@ impl Walker {
             }));
             return Some(Fill {
                 style: FillStyle::HatchRef { id },
+                opacity: 1.0,
             });
         }
         Some(Fill {
             style: FillStyle::Solid { color: brush.color },
+            opacity: 1.0,
         })
     }
 
@@ -986,6 +1112,7 @@ impl Walker {
             dash,
             cap: resolve_cap(pen.style),
             join: resolve_join(pen.style, self.dc.miter_limit),
+            opacity: 1.0,
         }
     }
 
@@ -1214,6 +1341,7 @@ impl Walker {
             },
             clip: None,
             stroke_from_fill: false,
+            opacity: 1.0,
         };
         self.items.push(Item::Draw(Draw {
             body: DrawBody::Path(PathDraw {
@@ -1569,6 +1697,7 @@ impl Walker {
                 stroke: Some(stroke),
                 clip: self.dc.clip_id,
                 stroke_from_fill: false,
+                opacity: 1.0,
             },
             arrangement: Arrangement::AttrMap,
             ..Default::default()
@@ -1821,6 +1950,7 @@ impl Walker {
                 stroke: None,
                 clip: self.dc.clip_id,
                 stroke_from_fill: false,
+                opacity: 1.0,
             },
             arrangement: Arrangement::RegionFillFirst,
             ..Default::default()
@@ -2087,6 +2217,7 @@ impl Walker {
                 stroke: None,
                 clip: self.dc.clip_id,
                 stroke_from_fill: false,
+                opacity: 1.0,
             },
             arrangement: Arrangement::RegionFillFirst,
             ..Default::default()
@@ -2139,6 +2270,7 @@ impl Walker {
                 stroke: None,
                 clip: self.dc.clip_id,
                 stroke_from_fill: false,
+                opacity: 1.0,
             },
             arrangement: Arrangement::RegionFillFirst,
             ..Default::default()
@@ -2192,6 +2324,7 @@ impl Walker {
                 stroke: None,
                 clip: self.dc.clip_id,
                 stroke_from_fill: false,
+                opacity: 1.0,
             },
             arrangement: Arrangement::RegionFillFirst,
             ..Default::default()
@@ -2244,6 +2377,7 @@ impl Walker {
                         stroke: None,
                         clip: None,
                         stroke_from_fill: false,
+                        opacity: 1.0,
                     },
                     arrangement: Arrangement::BareShape,
                     ..Default::default()
@@ -2281,10 +2415,12 @@ impl Walker {
             paint: PathPaint {
                 fill: Some(Fill {
                     style: FillStyle::Solid { color },
+                    opacity: 1.0,
                 }),
                 stroke: None,
                 clip: None,
                 stroke_from_fill: false,
+                opacity: 1.0,
             },
             arrangement: Arrangement::SolidRectFill,
             ..Default::default()
@@ -2575,6 +2711,15 @@ fn cp1252_to_utf8(bytes: &[u8]) -> String {
 
 fn rgb_hex(color: Color) -> String {
     format!("#{:02X}{:02X}{:02X}", color.red, color.green, color.blue)
+}
+
+/// The 16-bit `TriVertex` channels narrowed to the model's 8-bit sRGB colour.
+fn tri_vertex_color(vertex: &crate::TriVertex) -> Color {
+    Color::new(
+        (vertex.red >> 8) as u8,
+        (vertex.green >> 8) as u8,
+        (vertex.blue >> 8) as u8,
+    )
 }
 
 fn c_int_div(a: i64, b: i64) -> f64 {

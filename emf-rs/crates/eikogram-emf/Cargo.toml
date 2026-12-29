@@ -10,7 +10,9 @@ description = "Eikogram EMF (Enhanced Metafile) model: lossless record parsing a
 [dependencies]
 # The Eikogram Drawing Model super-model (claricle/claricle#125): the EMF
 # projection implements its ToDrawing / FromDrawing traits in `src/eikogram/`.
-eikogram = "0.1.0"
+# The `gradients` feature carries the gradient/opacity paint vocabulary
+# (eikogram/eikogram-svg-ruby#178, #200).
+eikogram = { version = "0.1.2", features = ["gradients"] }
 # Stock zlib (vendored static build) — the deflate/inflate codec the EMF
 # projection's vendored DIB/PNG raster machinery needs for byte parity with
 # the Ruby chain (the same dependency eikopixel-png carries).
