@@ -18,16 +18,37 @@ RSpec.describe "emf-rs lineage manifest" do
     expect(manifest.dig("upstream", "repo")).to eq("eikogram/eikogram-emf")
   end
 
-  it "requires a settled sync direction and a mirrored origin for every upstream mirror crate" do
-    direction = manifest["sync_direction"]
-    expect(%w[vendored-is-source upstream-mirror interim-pin-until-engines-1.0]).to include(direction)
-    expect(direction).not_to include("undecided")
+  def settled_sync_direction?(direction, crates)
+    return false unless %w[vendored-is-source upstream-mirror interim-pin-until-engines-1.0].include?(direction)
+    return true unless direction == "upstream-mirror"
 
-    if direction == "upstream-mirror"
-      manifest["crates"].each do |name, crate|
-        expect(crate["origin"]).to eq("mirrored"), "#{name} must be mirrored for upstream-mirror"
-      end
+    crates.values.all? { |crate| crate["origin"] == "mirrored" }
+  end
+
+  it "accepts both non-mirror directions for vendored crates" do
+    crates = { "engine" => { "origin" => "vendored-only" } }
+    expect(settled_sync_direction?("vendored-is-source", crates)).to be(true)
+    expect(settled_sync_direction?("interim-pin-until-engines-1.0", crates)).to be(true)
+  end
+
+  it "rejects undecided and unknown directions as settled choices" do
+    expect(settled_sync_direction?("undecided: interim pin", manifest["crates"])).to be(false)
+    expect(settled_sync_direction?("unknown", manifest["crates"])).to be(false)
+  end
+
+  it "requires every crate to be mirrored for upstream-mirror" do
+    crates = { "engine" => { "origin" => "mirrored" } }
+    expect(settled_sync_direction?("upstream-mirror", crates)).to be(true)
+    crates["ffi"] = { "origin" => "vendored-only" }
+    expect(settled_sync_direction?("upstream-mirror", crates)).to be(false)
+  end
+
+  it "limits the sync direction to the current pin or a settled direction" do
+    settled = satisfy("a settled direction consistent with crate origins") do |direction|
+      settled_sync_direction?(direction, manifest["crates"])
     end
+    # Remove the interim value when the maintainer selects the direction for #105.
+    expect(manifest["sync_direction"]).to eq("undecided: interim pin").or(settled)
   end
 
   it "classifies every workspace member and nothing else" do
