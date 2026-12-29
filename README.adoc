@@ -164,6 +164,33 @@ eikogram/eikogram-emf engine.
 The revision pin is deliberately not repeated here, so that it cannot drift from
 the manifest.
 
+[[Native lineage lanes]]
+==== Native lineage
+
+Each native lane binds a specific engine. `emf-rs/LINEAGE.yml` is the
+manifest; a spec keeps this table in step with it.
+
+[cols="1,1,3",options="header"]
+|===
+|Lane |ABI |Lineage
+
+|`snapshot`
+|snapshot
+|Vendored `emf-rs/` workspace, crate `eikogram-emf-ffi`, loaded as a packaged cdylib through Fiddle.
+
+|`magnus`
+|snapshot
+|Vendored `emf-rs/` workspace, crate `eikogram-emf-ffi`, built in-gem by `ext/emf_native`.
+
+|`record_abi`
+|record
+|https://github.com/eikogram/eikogram-emf[eikogram/eikogram-emf] (emf-rs) at the pinned `record_abi_revision`.
+|===
+
+The vendored `emf-rs/` tree and the upstream engine are not the same code. The
+current sync direction is "undecided: interim pin". See
+link:emf-rs/LINEAGE.yml[emf-rs/LINEAGE.yml].
+
 [[Ractors]]
 === Ractors
 
