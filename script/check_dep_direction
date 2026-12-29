@@ -28,13 +28,16 @@ module DepDirection
     "cli" => "a command-line front-end; it may depend only on the format models it fronts, never on a binding"
   }.freeze
 
+  # The workspace keeps the EMF model and its C binding. The eikogram vector
+  # super-model and the eikopixel raster super-model are external crates.io
+  # dependencies; they stay listed so the model's allowed super-model and the
+  # foreign super-model arm stay guarded. The raster format crates
+  # (eikopixel-png, eikopixel-dib) and the eikopixel command moved to the
+  # eikopixel org (eikogram-emf-ruby#180).
   RULES = {
-    "eikopixel" => { role: "super-model", note: "raster super-model (Eikogram Pixel Model)" },
-    "eikogram" => { role: "super-model", note: "vector super-model (Eikogram Drawing Model, pinned git dependency)" },
+    "eikopixel" => { role: "super-model", note: "raster super-model (Eikogram Pixel Model, external crates.io dependency)" },
+    "eikogram" => { role: "super-model", note: "vector super-model (Eikogram Drawing Model, external crates.io dependency)" },
     "eikogram-emf" => { role: "model", allowed: %w[eikogram], note: "EMF model (implements the eikogram projection)" },
-    "eikopixel-png" => { role: "model", allowed: %w[eikopixel], note: "PNG chunk-tree model" },
-    "eikopixel-dib" => { role: "model", allowed: %w[eikopixel], note: "DIB model" },
-    "eikopixel-cli" => { role: "cli", allowed: %w[eikopixel eikopixel-png eikopixel-dib], note: "eikopixel command (validate/profiles)" },
     "eikogram-emf-ffi" => { role: "binding", allowed: %w[eikogram-emf], note: "C interface to the EMF model" }
   }.freeze
 
@@ -125,38 +128,28 @@ module DepDirection
   # Synthetic graphs exercising every rule arm of {check}; an empty
   # `expected` list asserts zero violations (the legal shape).
   def self_test_cases(rules)
-    members = %w[eikogram-emf eikogram-emf-ffi eikopixel-png eikopixel-dib eikopixel eikopixel-cli eikogram]
-    # eikogram is the external vector super-model (a pinned git dependency,
-    # not a workspace member), so the metadata graph does not enumerate its
-    # edge; the self-test pins the allowed edge directly.
+    members = %w[eikogram-emf eikogram-emf-ffi eikogram eikopixel]
+    # eikogram and eikopixel are the external super-models (crates.io
+    # dependencies, not workspace members), so the metadata graph does not
+    # enumerate their edges; the self-test pins the allowed edges directly.
     legal_edges = [
-      %w[eikopixel-png eikopixel normal],
-      %w[eikopixel-dib eikopixel normal],
-      %w[eikopixel-cli eikopixel-png normal],
-      %w[eikopixel-cli eikopixel-dib normal],
       %w[eikogram-emf eikogram normal],
       %w[eikogram-emf-ffi eikogram-emf normal]
     ]
     [
       { description: "the current graph shape is legal", members: members, edges: legal_edges, expected: [] },
-      { description: "a model may depend only on its own super-model, not a sibling model (foreign-format concepts stay apart)",
-        members: members, edges: [%w[eikopixel-dib eikopixel-png normal]],
-        expected: [/ILLEGAL EDGE: eikopixel-dib --\(normal\)--> eikopixel-png/] },
       { description: "a model may not depend on a foreign super-model (the raster super-model is not the EMF model's)",
         members: members, edges: [%w[eikogram-emf eikopixel normal]],
         expected: [/ILLEGAL EDGE: eikogram-emf --\(normal\)--> eikopixel/] },
       { description: "a model may not depend on a binding, not even as a dev-dependency",
-        members: members, edges: [%w[eikopixel-png eikogram-emf-ffi dev]],
-        expected: [/ILLEGAL EDGE: eikopixel-png --\(dev\)--> eikogram-emf-ffi/] },
+        members: members, edges: [%w[eikogram-emf eikogram-emf-ffi dev]],
+        expected: [/ILLEGAL EDGE: eikogram-emf --\(dev\)--> eikogram-emf-ffi/] },
       { description: "a super-model imports nothing format-specific",
-        members: members, edges: [%w[eikopixel eikopixel-png normal]],
-        expected: [/ILLEGAL EDGE: eikopixel --\(normal\)--> eikopixel-png/] },
+        members: members, edges: [%w[eikopixel eikogram-emf normal]],
+        expected: [/ILLEGAL EDGE: eikopixel --\(normal\)--> eikogram-emf/] },
       { description: "a binding may not depend on crates it does not surface",
-        members: members, edges: [%w[eikogram-emf-ffi eikopixel-dib normal]],
-        expected: [/ILLEGAL EDGE: eikogram-emf-ffi --\(normal\)--> eikopixel-dib/] },
-      { description: "a cli may not depend on a binding",
-        members: members, edges: [%w[eikopixel-cli eikogram-emf-ffi normal]],
-        expected: [/ILLEGAL EDGE: eikopixel-cli --\(normal\)--> eikogram-emf-ffi/] },
+        members: members, edges: [%w[eikogram-emf-ffi eikopixel normal]],
+        expected: [/ILLEGAL EDGE: eikogram-emf-ffi --\(normal\)--> eikopixel/] },
       { description: "an unclassified crate fails the check",
         members: members + ["frob-engine"], edges: [], expected: [/UNCLASSIFIED CRATE: frob-engine/] }
     ].map { |case_data| case_data.merge(rules: rules) }

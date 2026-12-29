@@ -78,7 +78,7 @@ mod transform;
 mod wire;
 
 pub use lower::{drawing_to_emf, LoweringFailure};
-pub use transform::{render, RenderOptions};
+pub use transform::{render, render_with_loss, ProjectedDrawing, RenderOptions};
 
 use eikogram::{Drawing, FromDrawing, LossReport, ToDrawing};
 
@@ -120,8 +120,13 @@ impl std::error::Error for RenderFailure {}
 
 impl ToDrawing for Document {
     fn to_drawing(&self) -> Result<Drawing, LossReport> {
-        render(self, &RenderOptions::default())
-            .map_err(|failure| LossReport::loss("emf-render", failure.to_string()))
+        let projected = render_with_loss(self, &RenderOptions::default())
+            .map_err(|failure| LossReport::loss("emf-render", failure.to_string()))?;
+        if projected.loss.is_faithful() {
+            Ok(projected.drawing)
+        } else {
+            Err(projected.loss)
+        }
     }
 }
 

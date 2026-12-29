@@ -14,7 +14,7 @@ RSpec.describe "script/check_dep_direction" do
   end
 
   def metadata_with(edges, extra_members: [])
-    members = %w[eikogram-emf eikogram-emf-ffi eikopixel-png eikopixel-dib eikopixel] + extra_members
+    members = %w[eikogram-emf eikogram-emf-ffi] + extra_members
     dependencies = Hash.new { |hash, crate| hash[crate] = [] }
     edges.each do |from, to, kind|
       dependencies[from] << { "name" => to, "kind" => kind == "normal" ? nil : kind, "path" => "/#{to}", "optional" => false }
@@ -49,21 +49,21 @@ RSpec.describe "script/check_dep_direction" do
   end
 
   it "rejects the EMF model depending on the raster super-model instead" do
-    metadata = metadata_with([%w[eikogram-emf eikopixel normal]])
+    metadata = metadata_with([%w[eikogram-emf eikopixel normal]], extra_members: ["eikopixel"])
     output, status = run_on(metadata)
     expect(status).not_to be_success
     expect(output).to include("ILLEGAL EDGE: eikogram-emf --(normal)--> eikopixel")
   end
 
-  it "fails when a format model depends on another format model, naming the illegal edge" do
-    metadata = metadata_with([%w[eikopixel-png eikopixel-dib dev]])
+  it "fails when a binding depends on a crate it does not surface, naming the illegal edge" do
+    metadata = metadata_with([%w[eikogram-emf-ffi eikopixel normal]], extra_members: ["eikopixel"])
     Dir.mktmpdir do |dir|
       path = File.join(dir, "metadata.json")
       File.write(path, JSON.generate(metadata))
       output, status = run_script("--metadata-file", path)
       expect(status).not_to be_success
-      expect(output).to include("ILLEGAL EDGE: eikopixel-png --(dev)--> eikopixel-dib")
-      expect(output).to include("it may depend only on its own super-model")
+      expect(output).to include("ILLEGAL EDGE: eikogram-emf-ffi --(normal)--> eikopixel")
+      expect(output).to include("it may depend only on the crates it surfaces")
     end
   end
 end
