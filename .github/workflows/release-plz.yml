@@ -3,8 +3,9 @@
 # On every push to main, release-plz computes the next version from
 # conventional commits, opens the release PR (merging it is the release
 # decision), and publishes the touched publishable crates to crates.io
-# (eikogram-emf, eikopixel-png, eikopixel-dib, eikopixel; eikogram-emf-ffi is
-# publish = false).
+# (eikogram-emf; eikogram-emf-ffi is publish = false). The raster crates
+# (eikopixel, eikopixel-cli, eikopixel-dib, eikopixel-png) moved to the
+# eikopixel org (eikogram-emf-ruby#180).
 #
 # Publishing authenticates through crates.io Trusted Publishing (RFC 3691):
 # the workflow's OIDC token is exchanged for a 30-minute registry token by
