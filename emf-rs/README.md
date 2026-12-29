@@ -33,48 +33,30 @@ comment alignment and retain unknown records and opaque suffixes. Invalid edit
 layouts fail without mutating the document. Unchanged malformed payloads retain
 their original bytes.
 
-Sibling workspace crates carry the raster super-model and the embedded-bitmap
-format models, one model per format with no format mixing. `crates/eikopixel`
-is the format-free Eikogram Pixel Model (`Surface`, `LossReport`, `ToSurface` /
-`FromSurface`). `crates/eikopixel-png` (strict chunk-tree decode, pixel surface,
-and a serializer reproducing libpng 1.6's default write path byte for byte) and
-`crates/eikopixel-dib` (the BITMAPCORE..V5 header zoo and the pixel decode
-mirroring emfsvg's DibDecoder) implement `ToSurface` / `FromSurface` for their
-own models. DIB ⇄ PNG is composition through `Surface` — there is no pair
-crate — and both halves are byte-exact against the Ruby chain on the captured
-corpus fixtures under `fixtures/capture/`.
-
-`crates/eikopixel-cli` builds the `eikopixel` command:
-
-```sh
-cargo run -p eikopixel-cli -- validate FILE... [--profile NAME] [--json]
-cargo run -p eikopixel-cli -- profiles [--json]
-cargo run -p eikopixel-cli -- --version
-```
-
-`validate` detects PNG and DIB from the file's bytes. PNG runs the
-`eikopixel-png` strict chunk decode (`png.structure`: signature, chunk framing,
-CRCs, IHDR fields and position, IEND position, IDAT contiguity, PLTE rules) and
-pixel surface decode (`png.pixels`: zlib stream, scanline filters and row
-lengths); a named `--profile` adds the PNG chunk policy (`png.profile`). DIB
-runs the `eikopixel-dib` structural parse (`dib.structure`: header zoo, header
-and palette bounds) and pixel decode (`dib.pixels`: BI_RGB, BI_BITFIELDS,
-BI_RLE8, BI_RLE4; an embedded BI_PNG payload is decoded with the PNG model).
-Exit status is 0 when every file is conformant, 1 when at least one file is
-nonconformant, and 2 on an operational error (bad usage, unknown profile,
-unreadable file, or a file that is neither PNG nor DIB).
+The raster super-model and its embedded-bitmap format models moved to the
+eikopixel org (eikogram-emf-ruby#180) and are consumed from crates.io:
+`eikopixel` (<https://github.com/eikopixel/eikopixel>) is the format-free
+Eikogram Pixel Model (`Surface`, `LossReport`, `ToSurface` / `FromSurface`)
+and carries the `eikopixel` command (`validate`, `profiles`); `eikopixel-png`
+(<https://github.com/eikopixel/eikopixel-png>: strict chunk-tree decode, pixel
+surface, and a serializer reproducing libpng 1.6's default write path byte for
+byte) and `eikopixel-dib` (<https://github.com/eikopixel/eikopixel-dib>: the
+BITMAPCORE..V5 header zoo and the pixel decode mirroring emfsvg's DibDecoder)
+implement `ToSurface` / `FromSurface` for their own models. The workspace
+itself keeps `eikogram-emf` and `eikogram-emf-ffi` only; the bitmap fuzz
+targets still cover the two format crates from their published versions, and
+the captured corpus under `fixtures/capture/` feeds their fuzz seeds.
 
 The `eikogram` module implements the vector super-model projection
 (claricle/claricle#125) for the EMF model: `eikogram::ToDrawing` for `Document`
 and `eikogram::FromDrawing` for `Document`, carrying the ported EMF-model ↔
 Eikogram Drawing Model conversion (the former `emf-to-eikogram` /
 `eikogram-to-emf` pair crates; entry points `render` / `RenderOptions` and
-`drawing_to_emf` stay public for the parity harnesses). The eikogram crate is a
-rev-pinned git dependency until it publishes; the projection's vendored DIB/PNG
-raster machinery links stock zlib through `libz-sys`, the same codec dependency
-`eikopixel-png` carries. Format models never import one another, so the raster
-machinery stays inside this crate rather than calling `eikopixel-png` /
-`eikopixel-dib`.
+`drawing_to_emf` stay public for the parity harnesses). The eikogram crate is
+consumed from crates.io; the projection's vendored DIB/PNG raster machinery
+links stock zlib through `libz-sys`, the same codec dependency `eikopixel-png`
+carries. Format models never import one another, so the raster machinery
+stays inside this crate rather than calling `eikopixel-png` / `eikopixel-dib`.
 
 The remaining record families, structured EMF+, Ruby binding and full fixture
 parity remain open in `TODO.plan/03-rust-core.md`. An initial owned C ABI is

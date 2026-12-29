@@ -38,7 +38,7 @@ same revision, followed by the phase-wide checks below.
 
 | Path | Planned responsibility |
 | --- | --- |
-| `emf-rs/Cargo.toml` | Workspace containing `crates/eikogram-emf`, `crates/eikopixel-png`, `crates/eikopixel-dib`, `crates/eikopixel` and `crates/eikogram-emf-ffi` |
+| `emf-rs/Cargo.toml` | Workspace containing `crates/eikogram-emf` and `crates/eikogram-emf-ffi` (the raster super-model and format crates moved to the eikopixel org, eikogram-emf-ruby#180) |
 | `emf-rs/Cargo.lock` | Locked build dependencies |
 | `emf-rs/crates/eikogram-emf/src/lib.rs` | Rust parse, detect and serialize entry points |
 | `emf-rs/crates/eikogram-emf/src/model.rs` | Owned document, header, typed record, raw record and diagnostic types |
