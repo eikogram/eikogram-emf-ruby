@@ -14,7 +14,10 @@ name: release
 # Every gem is built from the one revision the version job reports, passes the
 # per-row acceptance in script/platform_probe/real_row.sh before it is uploaded,
 # and is then checked as a set by script/verify_release_artifacts. Only the
-# publish job holds credentials, and it pushes nothing but the verified set.
+# publish job holds credentials, and it pushes nothing but the verified set;
+# it also generates the release provenance (SHA256SUMS + SLSA build
+# provenance) and attaches the gems, manifest and provenance bundle to the
+# tag's GitHub release.
 # dry_run (the default) stops after verify; no gem is pushed and nothing is
 # bumped, committed or tagged.
 #
@@ -249,8 +252,9 @@ jobs:
     needs: [version, verify]
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -271,8 +275,27 @@ jobs:
           sha256sum --check --strict SHA256SUMS
           diff <(find . -maxdepth 1 -name '*.gem' -printf '%f\n' | sort) <(awk '{print $2}' SHA256SUMS | sort)
 
+      # SHA256SUMS manifest + SLSA build provenance for the verified gem
+      # set (source gem + every platform gem); runs before the push so an
+      # unattested build never reaches rubygems.org.
+      - name: Generate the release provenance
+        id: provenance
+        uses: claricle/.github/.github/actions/release-provenance@34301197a16d42202a6eccc24e8de1bd7a799a43
+        with:
+          artifacts: verified/*.gem
+
       - name: Configure RubyGems trusted publishing
         uses: rubygems/configure-rubygems-credentials@dc5a8d8553e6ee01fc26761a49e99e733d17954a # v2.1.0
 
       - name: Push the verified gems
         run: script/publish_release_gems --directory verified
+
+      # The verified gems ride the tag's GitHub release with the manifest
+      # and the provenance bundle; re-dispatches clobber the same-named
+      # assets.
+      - name: Attach the gems and provenance to the GitHub release
+        uses: claricle/.github/.github/actions/release-attach@34301197a16d42202a6eccc24e8de1bd7a799a43
+        with:
+          tag: v${{ needs.version.outputs.version }}
+          directory: ${{ steps.provenance.outputs.directory }}
+          commit: ${{ needs.version.outputs.sha }}
