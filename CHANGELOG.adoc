@@ -7,6 +7,10 @@ and this project adheres to http://semver.org/spec/v2.0.0.html[Semantic Versioni
 
 == [Unreleased]
 
+=== Added
+
+* `rake coverage:report` also writes `docs/format-coverage/counters.md`, the per-release wmf, emf and emf_plus record coverage counters stamped with the gem version; a spec fails when the committed file differs from `Eikogram::Emf::Coverage.to_markdown`.
+
 === Changed
 
 * `Eikogram::Emf.parse` parses in a worker Ractor on the magnus lane (issue #183). The parse path builds no BinData object there: snapshot family 90 (`EMR_CREATEFONTINDIRECTW`) answers its decoded font fields as an `Eikogram::Emf::Native::FontWire` and makes the wire on demand like every other record; the tables a parse reads (`ResourceBudget::Bitmap::SHAPES`, `Native::Fields::*`, `Native::BitmapFields::LAYOUTS`, `Native::FilledWire::FAMILIES`, the WMF recovery, evidence and escape-view tables, the serializer's `PADDED_DATA`, the Ruby parser's `VARIABLE_ARRAY_RECORDS`, the ABI markers and the loader signatures) are `Ractor.make_shareable`; and a worker frames the fixed-layout records through the hydrator's field path, because a FastFill filler is generated code over a BinData template. Deferring the font wire also makes a parse of a font-bearing document measurably faster in the main Ractor.
