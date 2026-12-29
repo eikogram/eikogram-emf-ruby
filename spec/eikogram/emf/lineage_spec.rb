@@ -16,7 +16,18 @@ RSpec.describe "emf-rs lineage manifest" do
     expect(File).to exist(manifest_path)
     expect(manifest).to be_a(Hash)
     expect(manifest.dig("upstream", "repo")).to eq("eikogram/eikogram-emf")
-    expect(manifest["sync_direction"]).to be_a(String).and(satisfy { |s| !s.empty? })
+  end
+
+  it "requires a settled sync direction and a mirrored origin for every upstream mirror crate" do
+    direction = manifest["sync_direction"]
+    expect(%w[vendored-is-source upstream-mirror interim-pin-until-engines-1.0]).to include(direction)
+    expect(direction).not_to include("undecided")
+
+    if direction == "upstream-mirror"
+      manifest["crates"].each do |name, crate|
+        expect(crate["origin"]).to eq("mirrored"), "#{name} must be mirrored for upstream-mirror"
+      end
+    end
   end
 
   it "classifies every workspace member and nothing else" do
