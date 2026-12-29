@@ -161,6 +161,12 @@ The vendored `emf-rs/` tree and the upstream engine are not the same code. The
 current sync direction is "undecided: interim pin". See
 link:emf-rs/LINEAGE.yml[emf-rs/LINEAGE.yml].
 
+The converged EMF Rust lineage publishes from
+https://github.com/eikogram/eikogram-emf[eikogram/eikogram-emf]: its
+`eikogram-emf-core` engine and `eikogram-emf-ffi` C ABI, and the `eikogram-emf`
+format model this workspace holds until the convergence
+(eikogram/eikogram-emf-ruby#105) retires the vendored copy.
+
 [[Ractors]]
 === Ractors
 
