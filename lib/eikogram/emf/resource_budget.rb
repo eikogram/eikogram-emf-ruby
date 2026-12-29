@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "emr/header_layout"
+
 module Eikogram
   module Emf
     # Replays the native parser's admission charges without materializing decoded
@@ -102,15 +104,12 @@ module Eikogram
 
         input = Payload.new(bytes, 0, bytes.bytesize)
         header_size = input.u32(4)
-        minimum = if header_size > 100 then 108
-                  elsif header_size > 88 then 100
-                  else 88
-                  end
-        return true if header_size < minimum
+        return true if header_size < 88
 
         check(:record_bytes, header_size)
         charge_record(header_size)
         return true if header_size > input.length
+        return true unless Emr::HeaderLayout.fixed_size(header_size, input.u32(60), input.u32(64))
 
         charge_work(ceil16(input.length))
         charge_alloc(input.length)
