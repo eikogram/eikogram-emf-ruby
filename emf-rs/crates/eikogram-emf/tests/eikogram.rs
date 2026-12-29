@@ -5,8 +5,14 @@
 
 use std::path::{Path, PathBuf};
 
-use eikogram::{Canvas, Drawing, FromDrawing, Preamble, ToDrawing};
-use eikogram_emf::eikogram::{drawing_to_emf, render, RenderOptions};
+use eikogram::{
+    Arrangement, Canvas, Color, Draw, DrawBody, Drawing, Fill, FillStyle, FromDrawing, Gradient,
+    GradientKind, GradientPoint, GradientStop, GradientUnits, Item, PathPaint, Preamble, ShapeDraw,
+    ShapeKind, ToDrawing,
+};
+use eikogram_emf::eikogram::{
+    drawing_to_emf, render, render_with_loss, LoweringFailure, RenderOptions,
+};
 use eikogram_emf::{parse, serialize, Document, ParseLimits};
 
 fn record(kind: u32, payload: &[u8]) -> Vec<u8> {
@@ -114,6 +120,208 @@ fn to_drawing_reports_a_render_failure_as_a_loss() {
     assert_eq!(loss.entries().len(), 1);
     assert_eq!(loss.entries()[0].code, "emf-render");
     assert!(loss.entries()[0].detail.contains("finite and positive"));
+}
+
+/// An EMR_GRADIENTFILL (record type 118) payload: bounds, nVer, nTri, ulMode,
+/// the 16-bit RGBA TriVertex array, and the mesh index array.
+fn gradient_fill_payload(
+    bounds: [i32; 4],
+    vertices: &[(i32, i32, u16, u16, u16)],
+    mode: u32,
+    indices: &[u32],
+) -> Vec<u8> {
+    let mut payload = Vec::new();
+    for value in bounds {
+        payload.extend_from_slice(&value.to_le_bytes());
+    }
+    let count = if mode == 2 {
+        indices.len() / 3
+    } else {
+        indices.len() / 2
+    };
+    payload.extend_from_slice(&(vertices.len() as u32).to_le_bytes());
+    payload.extend_from_slice(&(count as u32).to_le_bytes());
+    payload.extend_from_slice(&mode.to_le_bytes());
+    for (x, y, red, green, blue) in vertices {
+        payload.extend_from_slice(&x.to_le_bytes());
+        payload.extend_from_slice(&y.to_le_bytes());
+        payload.extend_from_slice(&red.to_le_bytes());
+        payload.extend_from_slice(&green.to_le_bytes());
+        payload.extend_from_slice(&blue.to_le_bytes());
+        payload.extend_from_slice(&0xFFFFu16.to_le_bytes()); // alpha: ignored by GradientFill
+    }
+    for index in indices {
+        payload.extend_from_slice(&index.to_le_bytes());
+    }
+    payload
+}
+
+fn gradient_document(
+    vertices: &[(i32, i32, u16, u16, u16)],
+    mode: u32,
+    indices: &[u32],
+) -> Document {
+    let mut bytes = header([0, 0, 100, 50]);
+    bytes.extend(record(
+        118,
+        &gradient_fill_payload([10, 10, 60, 40], vertices, mode, indices),
+    ));
+    bytes.extend(eof());
+    parse(&bytes, &ParseLimits::default()).expect("parse gradient document")
+}
+
+#[test]
+fn a_horizontal_rectangle_gradient_projects_to_a_linear_gradient_fill() {
+    let document = gradient_document(
+        &[(10, 10, 0xFFFF, 0, 0), (60, 40, 0, 0, 0xFFFF)],
+        0,
+        &[0, 1],
+    );
+    let projected = render_with_loss(&document, &RenderOptions::default()).expect("render");
+    assert!(projected.loss.is_faithful(), "{}", projected.loss);
+    assert_eq!(projected.drawing.items.len(), 1);
+    let Item::Draw(draw) = &projected.drawing.items[0] else {
+        panic!("gradient fill is a draw");
+    };
+    assert_eq!(draw.arrangement, Arrangement::RegionFillFirst);
+    assert_eq!(
+        draw.body,
+        DrawBody::Shape(ShapeDraw {
+            kind: ShapeKind::Rect {
+                x: 10.0,
+                y: 10.0,
+                width: 50.0,
+                height: 30.0,
+            },
+        })
+    );
+    assert!(draw.paint.stroke.is_none());
+    let Some(Fill {
+        style: FillStyle::Gradient(gradient),
+        ..
+    }) = &draw.paint.fill
+    else {
+        panic!("expected a gradient fill");
+    };
+    assert_eq!(gradient.units, GradientUnits::UserSpaceOnUse);
+    assert_eq!(
+        gradient.kind,
+        GradientKind::Linear {
+            start: GradientPoint::new(10.0, 10.0),
+            end: GradientPoint::new(60.0, 10.0),
+        }
+    );
+    assert_eq!(
+        gradient.stops,
+        vec![
+            GradientStop::opaque(0.0, Color::new(255, 0, 0)),
+            GradientStop::opaque(1.0, Color::new(0, 0, 255)),
+        ]
+    );
+    assert_eq!(
+        render(&document, &RenderOptions::default()).expect("render"),
+        projected.drawing
+    );
+    assert_eq!(
+        document.to_drawing().expect("faithful trait"),
+        projected.drawing
+    );
+}
+
+#[test]
+fn a_vertical_rectangle_gradient_projects_along_the_vertical_axis() {
+    let document = gradient_document(
+        &[(10, 10, 0, 0xFFFF, 0), (60, 40, 0, 0, 0xFFFF)],
+        1,
+        &[0, 1],
+    );
+    let projected = render_with_loss(&document, &RenderOptions::default()).expect("render");
+    assert!(projected.loss.is_faithful(), "{}", projected.loss);
+    let Item::Draw(draw) = &projected.drawing.items[0] else {
+        panic!("gradient fill is a draw");
+    };
+    let Some(Fill {
+        style: FillStyle::Gradient(gradient),
+        ..
+    }) = &draw.paint.fill
+    else {
+        panic!("expected a gradient fill");
+    };
+    assert_eq!(
+        gradient.kind,
+        GradientKind::Linear {
+            start: GradientPoint::new(10.0, 10.0),
+            end: GradientPoint::new(10.0, 40.0),
+        }
+    );
+}
+
+#[test]
+fn a_triangle_gradient_mesh_is_a_reported_loss() {
+    let document = gradient_document(
+        &[
+            (10, 10, 0xFFFF, 0, 0),
+            (60, 10, 0, 0xFFFF, 0),
+            (35, 40, 0, 0, 0xFFFF),
+        ],
+        2,
+        &[0, 1, 2],
+    );
+    let projected = render_with_loss(&document, &RenderOptions::default()).expect("render");
+    assert!(!projected.loss.is_faithful());
+    assert_eq!(projected.loss.entries().len(), 1);
+    assert_eq!(
+        projected.loss.entries()[0].code,
+        "gradient-mesh-unsupported"
+    );
+    assert!(projected.drawing.items.is_empty());
+    let loss = document
+        .to_drawing()
+        .expect_err("the trait refuses a lossy projection");
+    assert_eq!(loss.entries()[0].code, "gradient-mesh-unsupported");
+}
+
+#[test]
+fn lowering_a_gradient_fill_is_a_loud_loss() {
+    let mut drawing = Drawing::new(Canvas {
+        width: 100.0,
+        height: 50.0,
+        preamble: Preamble { tx: 0.0, ty: 0.0 },
+        degenerate_y_repair: false,
+        alias_namespace: false,
+        scale: 1,
+    });
+    drawing.items.push(Item::Draw(Draw {
+        body: DrawBody::Shape(ShapeDraw {
+            kind: ShapeKind::Rect {
+                x: 10.0,
+                y: 10.0,
+                width: 50.0,
+                height: 30.0,
+            },
+        }),
+        paint: PathPaint {
+            fill: Some(Fill::gradient(Gradient::linear(
+                GradientPoint::new(10.0, 10.0),
+                GradientPoint::new(60.0, 10.0),
+                vec![
+                    GradientStop::opaque(0.0, Color::new(255, 0, 0)),
+                    GradientStop::opaque(1.0, Color::new(0, 0, 255)),
+                ],
+            ))),
+            stroke: None,
+            clip: None,
+            stroke_from_fill: false,
+            opacity: 1.0,
+        },
+        arrangement: Arrangement::RegionFillFirst,
+        ..Draw::default()
+    }));
+    let failure = drawing_to_emf(&drawing).expect_err("gradient paint has no lowering");
+    assert!(matches!(failure, LoweringFailure::Unsupported(_)));
+    let loss = Document::from_drawing(&drawing).expect_err("the lowering is loud");
+    assert_eq!(loss.entries()[0].code, "emf-lower");
+    assert!(loss.entries()[0].detail.contains("gradient"));
 }
 
 fn repository() -> PathBuf {

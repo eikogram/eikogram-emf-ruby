@@ -15,8 +15,11 @@ members = ["."]
 libfuzzer-sys = "=0.4.10"
 eikogram-emf = { path = "../crates/eikogram-emf" }
 eikogram-emf-ffi = { path = "../crates/eikogram-emf-ffi" }
-eikopixel-dib = { path = "../crates/eikopixel-dib" }
-eikopixel-png = { path = "../crates/eikopixel-png" }
+# The raster format crates moved to the eikopixel org (eikopixel/eikopixel-dib,
+# eikopixel/eikopixel-png) and are consumed from crates.io; the bitmap fuzz
+# targets keep covering them.
+eikopixel-dib = "0.1.1"
+eikopixel-png = "0.2.1"
 
 [[bin]]
 name = "parse"
