@@ -20,6 +20,9 @@ pub enum LoweringFailure {
     Raster(String),
     /// A framed record exceeded the wire size field.
     SizeOverflow,
+    /// A drawing element the EMF lowering cannot express (a gradient paint
+    /// run).
+    Unsupported(String),
 }
 
 impl std::fmt::Display for LoweringFailure {
@@ -27,6 +30,7 @@ impl std::fmt::Display for LoweringFailure {
         match self {
             LoweringFailure::Raster(message) => write!(f, "raster payload: {message}"),
             LoweringFailure::SizeOverflow => write!(f, "record payload exceeds the size field"),
+            LoweringFailure::Unsupported(message) => write!(f, "{message}"),
         }
     }
 }
@@ -86,9 +90,13 @@ impl Lowerer {
 ///
 /// # Errors
 ///
-/// Fails on raster payloads the DIB/PNG machinery refuses or on records
-/// the wire size field cannot express.
+/// Fails on raster payloads the DIB/PNG machinery refuses, on records
+/// the wire size field cannot express, or on a drawn run whose model fill
+/// is a gradient (the device-paint lowering has no gradient form).
 pub fn drawing_to_emf(drawing: &Drawing) -> Result<Vec<u8>, LoweringFailure> {
+    if let Some(message) = gradient_paint_loss(drawing) {
+        return Err(LoweringFailure::Unsupported(message));
+    }
     let mut lowerer = Lowerer {
         next_handle: 1,
         pattern_handles: std::collections::HashMap::new(),
@@ -860,6 +868,20 @@ impl Lowerer {
             },
         ));
     }
+}
+
+/// A drawn run whose model fill is a gradient: the lowering carries the
+/// device-paint path (pen and brush) only, so a gradient paint is a loud
+/// lowering failure rather than a silent drop.
+fn gradient_paint_loss(drawing: &Drawing) -> Option<String> {
+    drawing.items.iter().find_map(|item| match item {
+        Item::Draw(draw) => matches!(
+            draw.paint.fill.as_ref().map(|fill| &fill.style),
+            Some(eikogram::FillStyle::Gradient(_))
+        )
+        .then(|| "a run whose model fill is a gradient has no device-paint lowering".to_string()),
+        _ => None,
+    })
 }
 
 /// The rect family's raster-fill form: an unrounded, unclipped, unpainted
