@@ -44,7 +44,10 @@ RSpec.describe "emf-rs lineage manifest" do
   end
 
   it "requires a settled sync direction consistent with the manifest's crate origins" do
-    expect(settled_sync_direction?(manifest["sync_direction"], manifest["crates"])).to be(true)
+    direction = manifest.fetch("sync_direction")
+    expect(direction).not_to match(/undecided/i)
+    message = "Invalid sync_direction #{direction.inspect} for the declared crate origins"
+    expect(settled_sync_direction?(direction, manifest["crates"])).to be(true), message
   end
 
   it "cites the c3 divergence report in the sync direction rationale" do

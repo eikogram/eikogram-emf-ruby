@@ -157,8 +157,9 @@ manifest; a spec keeps this table in step with it.
 |https://github.com/eikogram/eikogram-emf[eikogram/eikogram-emf] (emf-rs) at the pinned `record_abi_revision`.
 |===
 
-The vendored `emf-rs/` tree and the upstream engine are not the same code. The
-current sync direction is "undecided: interim pin". See
+The sync direction is `interim-pin-until-engines-1.0`. Until engines 1.0,
+`snapshot` and `magnus` keep using the vendored `emf-rs/` workspace.
+Only `record_abi` tracks the upstream revision pinned in
 link:emf-rs/LINEAGE.yml[emf-rs/LINEAGE.yml].
 
 [[Ractors]]
