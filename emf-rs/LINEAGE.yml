@@ -2,6 +2,10 @@
 # Guarded by spec/eikogram/emf/lineage_spec.rb: every [workspace] member in
 # emf-rs/Cargo.toml must be classified here, and nothing else may be listed;
 # every native lane below names a classified crate or the upstream pin.
+#
+# The converged EMF Rust lineage publishes from eikogram/eikogram-emf
+# (eikogram-emf-core, eikogram-emf-ffi and the eikogram-emf model); this
+# vendored workspace is the gem's copy until eikogram/eikogram-emf-ruby#105 lands.
 upstream:
   repo: eikogram/eikogram-emf
   # The emf-rs revision the record ABI specs were written against; the
