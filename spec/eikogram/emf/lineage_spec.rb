@@ -31,9 +31,10 @@ RSpec.describe "emf-rs lineage manifest" do
     expect(settled_sync_direction?("interim-pin-until-engines-1.0", crates)).to be(true)
   end
 
-  it "rejects undecided and unknown directions as settled choices" do
-    expect(settled_sync_direction?("undecided: interim pin", manifest["crates"])).to be(false)
-    expect(settled_sync_direction?("unknown", manifest["crates"])).to be(false)
+  [nil, "", "undecided", "undecided: interim pin", "unknown"].each do |direction|
+    it "rejects #{direction.inspect} as a sync direction" do
+      expect(settled_sync_direction?(direction, manifest["crates"])).to be(false)
+    end
   end
 
   it "requires every crate to be mirrored for upstream-mirror" do
