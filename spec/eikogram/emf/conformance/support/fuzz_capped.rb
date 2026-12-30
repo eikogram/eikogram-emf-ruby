@@ -7,13 +7,16 @@ module Eikogram
       # RLIMIT_AS, so the parent polls `ps`. Returns :ok, :raised or :over_budget.
       # The memory budget is growth over the child's first reading: on Linux a forked child's RSS already
       # counts the parent's shared pages, so a large test process would otherwise exceed it at once.
+      # Windows has no fork: there the block runs inline, uncapped, and still returns :ok or :raised.
       module FuzzCapped
         MAX_GROWTH_KB = 400_000
         MAX_CPU_SECONDS = 4.0
 
         module_function
 
-        def run
+        def run(&)
+          return run_inline(&) if Gem.win_platform?
+
           pid = fork do
             yield
             exit!(0)
@@ -21,6 +24,13 @@ module Eikogram
             exit!(3)
           end
           watch(pid)
+        end
+
+        def run_inline
+          yield
+          :ok
+        rescue StandardError, NoMemoryError
+          :raised
         end
 
         def watch(pid)

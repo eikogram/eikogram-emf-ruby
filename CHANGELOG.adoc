@@ -33,6 +33,7 @@ and this project adheres to http://semver.org/spec/v2.0.0.html[Semantic Versioni
 * Semantic domain records to replace `WireAdapter` (TODO 10).
 * 2-pass path association for BEGINPATH ↔ FILLPATH/STROKEPATH (TODO 11).
 * Conformance lens: `Eikogram::Emf::Conformance.check` validates EMF, EMF+ and WMF against the Microsoft specifications and returns a `svg_conform`-shaped report with `:strict` and `:tolerant` profiles (issue #37).
+* Embedded conformance lens: the former standalone `eikogram-emf-conform` gem lives in the gem as `Eikogram::Emf::Conform`, running the `Eikogram::Emf::Conformance` engine and rendering its findings as lens_core diagnostics v1. `Eikogram::Emf.validate(input, profile: :strict, timestamp: nil)` and `Eikogram::Emf.validate_file(path, profile: :strict, timestamp: nil)` take a path, raw bytes or a parsed `Metafile` and return a `LensCore::Report` (profile ids `emf-strict` and `emf-tolerant`). `lens_core ~> 0.1` joins the runtime dependencies; the conformance metrics data (`data/conformance_metrics.json`, `rake conformance:metrics`) moves with the lens, and the capped-fuzz spec support runs inline on Windows where `fork` is unavailable.
 
 === Fixed
 
