@@ -16,8 +16,8 @@ RSpec.describe Eikogram::Emf::Conform do
       expect(report).to be_a(LensCore::Report)
       expect(report.valid).to be(true)
       expect(report.diagnostics).to eq([])
-      expect(report.producer.name).to eq("eikogram-emf-conform")
-      expect(report.producer.version).to eq(Eikogram::Emf::Conform::VERSION)
+      expect(report.producer.name).to eq("eikogram-emf")
+      expect(report.producer.version).to eq(Eikogram::Emf::VERSION)
       expect(report.profile.id).to eq("emf-strict")
       expect(report.profile.citations.map(&:uri))
         .to include("https://learn.microsoft.com/en-us/openspecs/" \
