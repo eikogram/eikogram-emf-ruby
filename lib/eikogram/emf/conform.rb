@@ -17,7 +17,6 @@ module Eikogram
       # Raised when the lens cannot produce a report (lens_core missing).
       class Error < StandardError; end
 
-      autoload :VERSION, "eikogram/emf/conform/version"
       autoload :Validator, "eikogram/emf/conform/validator"
       autoload :LensReport, "eikogram/emf/conform/lens_report"
       autoload :LensCitations, "eikogram/emf/conform/lens_citations"

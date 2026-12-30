@@ -374,10 +374,12 @@ never defaulted.
   report = Eikogram::Emf.validate("image.emf", profile: :tolerant)
   report.valid                        # => true
   report.profile.id                   # => "emf-tolerant"
+  report.producer.name                # => "eikogram-emf"
   report.diagnostics.first.kind       # => "record_type"
 
-The profile id is `emf-strict` or `emf-tolerant`. Each diagnostic carries the
-rule id as `requirement_id`, the cited MS-EMF, MS-EMFPLUS or MS-WMF clause,
+The profile id is `emf-strict` or `emf-tolerant`, and the report's producer is
+`eikogram-emf` at the gem's `Eikogram::Emf::VERSION`. Each diagnostic carries
+the rule id as `requirement_id`, the cited MS-EMF, MS-EMFPLUS or MS-WMF clause,
 and a binary location with the file byte offset, record index and record type
 where known. `Eikogram::Emf::Conform.check` answers the internal `Report`
 described above.

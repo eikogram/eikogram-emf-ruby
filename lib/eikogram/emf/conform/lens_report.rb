@@ -12,12 +12,13 @@ module Eikogram
     module Conform
       # Adapts the internal conformance report to LensCore diagnostics v1.
       module LensReport
+        # The name of the producing gem, as the report's producer carries it.
+        PRODUCER_NAME = "eikogram-emf"
+
         class << self
           def call(report, timestamp: nil)
             LensCore::Report.new(
-              producer: LensCore::Producer.new(
-                name: "eikogram-emf-conform", version: VERSION
-              ),
+              producer: producer,
               profile: LensCore::Profile.new(
                 id: "emf-#{report.profile}", citations: LensCitations.profile
               ),
@@ -27,6 +28,11 @@ module Eikogram
           end
 
           private
+
+          def producer
+            LensCore::Producer.new(name: PRODUCER_NAME,
+                                   version: Eikogram::Emf::VERSION)
+          end
 
           def convert(diagnostic)
             LensCore::Diagnostic.new(
