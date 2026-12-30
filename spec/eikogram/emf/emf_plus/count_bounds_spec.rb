@@ -81,4 +81,34 @@ RSpec.describe Eikogram::Emf::EmfPlus::Records, "untrusted element counts" do
       expect { Eikogram::Emf::EmfPlus::Records::Primitives::Palette.read([0, huge].pack("V2")) }.to raise_error(EOFError, /need at least/)
     end
   end
+
+  # BinData passes a field's read length to IO#read, whose length is a C long
+  # (32 bits on Windows): a string length past the record raised RangeError
+  # there instead of the "data truncated" IOError a 64-bit host turns into
+  # this ParseError.
+  context "with a string length field that exceeds the record" do
+    def classes(stream) = stream.records.map { |handle| handle.record.class.name.split("::").last }
+
+    it "diagnoses a DrawString whose CharCount * 2 overflows the body as malformed" do
+      stream = stream_of(0x401C, [0, 0, 0xFFFFFFFF].pack("V3") + fixtures.f32(0.0, 0.0, 0.0, 0.0))
+
+      expect(classes(stream)).to eq(%w[Header Unknown EndOfFile])
+      expect(stream.errors.first).to be_a(Eikogram::Emf::ParseError)
+      expect(stream.errors.first.record_code).to eq(0x401C)
+    end
+
+    it "diagnoses a SerializableObject whose BufferSize overflows the body as malformed" do
+      stream = stream_of(0x4038, ("\0".b * 16) + [0xFFFFFFFF].pack("V"))
+
+      expect(classes(stream)).to eq(%w[Header Unknown EndOfFile])
+      expect(stream.errors.first).to be_a(Eikogram::Emf::ParseError)
+      expect(stream.errors.first.record_code).to eq(0x4038)
+    end
+
+    it "reads only the bytes that remain for a length past the end of the stream" do
+      raw = BinData::IO::RawIO.new(StringIO.new("abc"))
+
+      expect(raw.read(0x1FFFFFFFE)).to eq("abc")
+    end
+  end
 end
