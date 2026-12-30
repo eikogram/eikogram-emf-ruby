@@ -18,8 +18,8 @@ RSpec.describe Eikogram::Emf do
       expect(report).to be_a(LensCore::Report)
       expect(report.valid).to be(true)
       expect(report.profile.id).to eq("emf-strict")
-      expect(report.producer.name).to eq("eikogram-emf-conform")
-      expect(report.producer.version).to eq(Eikogram::Emf::Conform::VERSION)
+      expect(report.producer.name).to eq("eikogram-emf")
+      expect(report.producer.version).to eq(Eikogram::Emf::VERSION)
     end
 
     it "accepts raw bytes, a path, a Pathname and a parsed Metafile alike" do

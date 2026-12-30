@@ -16,7 +16,7 @@ module Eikogram
           def call(report, timestamp: nil)
             LensCore::Report.new(
               producer: LensCore::Producer.new(
-                name: "eikogram-emf-conform", version: VERSION
+                name: "eikogram-emf", version: Eikogram::Emf::VERSION
               ),
               profile: LensCore::Profile.new(
                 id: "emf-#{report.profile}", citations: LensCitations.profile
