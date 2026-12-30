@@ -1,0 +1,54 @@
+{
+  "definitions": {
+    "downgraded_rules": "Registered rules the profile reports as warnings instead of errors: tolerant downgrades every rule that carries a tolerant_reason, strict downgrades none.",
+    "fixture_pass_percent": "Percentage of the WMF resilience seed corpus fixtures in emf-rs/fuzz/seeds/wmf-resilience that receive the verdict the spec suite pins: a valid fixture validates with no errors, an invalid fixture validates with at least one error.",
+    "registered_percent": "Percentage of the manifest's declared requirements whose status is implemented and whose id resolves to a registered rule in Eikogram::Emf::Conformance::Registry.default.",
+    "requirements": "The manifest's declared requirements by status: implemented (a registered rule), blocked:model (needs a public model accessor), not_checkable (no input can violate it), deferred (readable from the model, no rule written yet).",
+    "rules": "Declared requirement rules of the lens: every row of the requirement manifest under lib/eikogram/emf/conformance/manifest, across the emf, emf_plus and wmf formats."
+  },
+  "generated_by": "script/conformance_metrics.rb",
+  "profiles": [
+    {
+      "description": "Strict profile: every registered rule at its declared severity over the WMF, EMF and EMF+ rules",
+      "downgraded_rules": 0,
+      "fixtures": {
+        "passed": 16,
+        "percent": 100.0,
+        "total": 16
+      },
+      "profile": "strict",
+      "registered": 287,
+      "registered_percent": 76.7,
+      "requirements": {
+        "blocked:model": 4,
+        "deferred": 6,
+        "implemented": 287,
+        "not_checkable": 77
+      },
+      "rules": 374,
+      "specification": null
+    },
+    {
+      "description": "Tolerant profile: rules carrying a tolerant reason downgraded to warnings over the WMF, EMF and EMF+ rules",
+      "downgraded_rules": 106,
+      "fixtures": {
+        "passed": 16,
+        "percent": 100.0,
+        "total": 16
+      },
+      "profile": "tolerant",
+      "registered": 287,
+      "registered_percent": 76.7,
+      "requirements": {
+        "blocked:model": 4,
+        "deferred": 6,
+        "implemented": 287,
+        "not_checkable": 77
+      },
+      "rules": 374,
+      "specification": null
+    }
+  ],
+  "schema": 1,
+  "source": "https://github.com/eikogram/eikogram-emf-ruby"
+}
