@@ -360,6 +360,28 @@ The `timestamp` line is left out by `timestamp: false`.
 With `profile: :tolerant` the same file is `valid: true`. The finding moves to
 `warnings`, and `context.waiver` carries the written reason.
 
+=== The lens_core report
+
+`Eikogram::Emf.validate(input, profile: :strict, timestamp: nil)` runs the same
+engine and renders its findings as
+https://github.com/claricle/lens_core[lens_core] diagnostics v1, in the embedded
+lens `Eikogram::Emf::Conform` (the former standalone `eikogram-emf-conform`
+gem). `Eikogram::Emf.validate_file(path, profile:, timestamp:)` does the same
+for a file path. `input` is a path, raw bytes or a parsed `Metafile`; `profile:`
+is `:strict` (the default) or `:tolerant`; `timestamp:` is caller-supplied and
+never defaulted.
+
+  report = Eikogram::Emf.validate("image.emf", profile: :tolerant)
+  report.valid                        # => true
+  report.profile.id                   # => "emf-tolerant"
+  report.diagnostics.first.kind       # => "record_type"
+
+The profile id is `emf-strict` or `emf-tolerant`. Each diagnostic carries the
+rule id as `requirement_id`, the cited MS-EMF, MS-EMFPLUS or MS-WMF clause,
+and a binary location with the file byte offset, record index and record type
+where known. `Eikogram::Emf::Conform.check` answers the internal `Report`
+described above.
+
 === Comparing backends
 
 The report holds a creation `timestamp`, so two runs never compare equal as they

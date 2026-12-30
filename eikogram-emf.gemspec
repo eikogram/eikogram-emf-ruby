@@ -30,5 +30,6 @@ Gem::Specification.new do |spec|
   spec.require_paths = %w[lib]
 
   spec.add_dependency "bindata", "~> 3.0.1"
+  spec.add_dependency "lens_core", "~> 0.1"
   spec.add_dependency "yeptris", "~> 0.6.36"
 end

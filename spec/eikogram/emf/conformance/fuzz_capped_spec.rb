@@ -16,11 +16,21 @@ RSpec.describe Eikogram::Emf::SpecSupport::FuzzCapped do
   end
 
   it "stops a child whose memory keeps growing" do
+    skip "fork is unavailable on Windows" if Gem.win_platform?
+
     held = []
     expect(described_class.run { loop { held << ("x" * 4_000_000) } }).to eq(:over_budget)
   end
 
   it "lets a cheap block finish" do
     expect(described_class.run { 1 + 1 }).to eq(:ok)
+  end
+
+  it "reports a block that raises inline, without forking" do
+    expect(described_class.run_inline { raise "boom" }).to eq(:raised)
+  end
+
+  it "reports a clean inline block" do
+    expect(described_class.run_inline { 1 + 1 }).to eq(:ok)
   end
 end

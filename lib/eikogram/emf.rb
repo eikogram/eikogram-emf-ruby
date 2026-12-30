@@ -25,6 +25,7 @@ module Eikogram
     autoload :Emr, "eikogram/emf/emr"
     autoload :EmfPlus, "eikogram/emf/emf_plus"
     autoload :Conformance, "eikogram/emf/conformance"
+    autoload :Conform, "eikogram/emf/conform"
     autoload :FontInventory, "eikogram/emf/font_inventory"
     autoload :TextInventory, "eikogram/emf/text_inventory"
     autoload :ColorContext, "eikogram/emf/color_context"
@@ -106,6 +107,22 @@ module Eikogram
 
       def parse_file(path)
         parse(File.read(path, mode: "rb"))
+      end
+
+      # Validate a metafile against a conformance profile and return a
+      # +LensCore::Report+ (the embedded conformance lens,
+      # Eikogram::Emf::Conform). +input+ is a file path, raw bytes or a parsed
+      # +Eikogram::Emf::Model::Metafile+; +profile+ is +:strict+ or
+      # +:tolerant+; +timestamp+ is caller-supplied and never defaulted.
+      def validate(input, profile: :strict, timestamp: nil)
+        Conform.validate(input, profile: profile, timestamp: timestamp)
+      end
+
+      # Validate the metafile stored at +file_path+ (a String path or a
+      # Pathname) and return a +LensCore::Report+; same +profile+ and
+      # +timestamp+ contract as +validate+.
+      def validate_file(file_path, profile: :strict, timestamp: nil)
+        Conform.validate_file(file_path, profile: profile, timestamp: timestamp)
       end
 
       def serialize(metafile, canonical: false)
