@@ -7,6 +7,10 @@ and this project adheres to http://semver.org/spec/v2.0.0.html[Semantic Versioni
 
 == [Unreleased]
 
+=== Added
+
+* `rake coverage:report` also writes `docs/format-coverage/counters.md`, the per-release wmf, emf and emf_plus record coverage counters stamped with the gem version; a spec fails when the committed file differs from `Eikogram::Emf::Coverage.to_markdown`.
+
 === Changed
 
 * `README.adoc` and `emf-rs/README.md` qualify every native-backend claim with its lineage (vendored `emf-rs/` in this gem vs eikogram/eikogram-emf at the pinned revision) and link `emf-rs/LINEAGE.yml`; `spec/eikogram/emf/lineage_spec.rb` guards it (issue #105).
