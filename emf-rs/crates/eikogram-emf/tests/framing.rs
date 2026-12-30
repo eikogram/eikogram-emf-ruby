@@ -100,6 +100,23 @@ fn extended_header_fields_by_size() {
 }
 
 #[test]
+fn invalid_description_cannot_excuse_an_incomplete_extension() {
+    for (count, offset) in [(0u32, 88u32), (4, 88), (u32::MAX, 88), (2, 84)] {
+        let mut bytes = header(92);
+        bytes[60..64].copy_from_slice(&count.to_le_bytes());
+        bytes[64..68].copy_from_slice(&offset.to_le_bytes());
+        bytes.extend(eof());
+        assert!(matches!(
+            parse(&bytes, &lim()),
+            Err(ParseFailure::HeaderSizeTooSmall {
+                declared: 92,
+                minimum: 100
+            })
+        ));
+    }
+}
+
+#[test]
 fn header_sizes_between_shapes_fail() {
     for n in [89u32, 96, 101, 107] {
         let input = cat(&[&header(n), &eof()]);

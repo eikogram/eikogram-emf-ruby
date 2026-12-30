@@ -25,11 +25,13 @@ module Eikogram
     autoload :Emr, "eikogram/emf/emr"
     autoload :EmfPlus, "eikogram/emf/emf_plus"
     autoload :Conformance, "eikogram/emf/conformance"
+    autoload :Conform, "eikogram/emf/conform"
     autoload :FontInventory, "eikogram/emf/font_inventory"
     autoload :TextInventory, "eikogram/emf/text_inventory"
     autoload :ColorContext, "eikogram/emf/color_context"
     autoload :Coverage, "eikogram/emf/coverage"
     autoload :Lossiness, "eikogram/emf/lossiness"
+    autoload :BindataReadLength, "eikogram/emf/bindata_read_length"
 
     # The Ractor that loaded the gem: the only one allowed to publish global
     # read-only content (see .read_only).
@@ -107,6 +109,22 @@ module Eikogram
         parse(File.read(path, mode: "rb"))
       end
 
+      # Validate a metafile against a conformance profile and return a
+      # +LensCore::Report+ (the embedded conformance lens,
+      # Eikogram::Emf::Conform). +input+ is a file path, raw bytes or a parsed
+      # +Eikogram::Emf::Model::Metafile+; +profile+ is +:strict+ or
+      # +:tolerant+; +timestamp+ is caller-supplied and never defaulted.
+      def validate(input, profile: :strict, timestamp: nil)
+        Conform.validate(input, profile: profile, timestamp: timestamp)
+      end
+
+      # Validate the metafile stored at +file_path+ (a String path or a
+      # Pathname) and return a +LensCore::Report+; same +profile+ and
+      # +timestamp+ contract as +validate+.
+      def validate_file(file_path, profile: :strict, timestamp: nil)
+        Conform.validate_file(file_path, profile: profile, timestamp: timestamp)
+      end
+
       def serialize(metafile, canonical: false)
         Backend.serialize(metafile, canonical: canonical)
       end
@@ -127,6 +145,11 @@ module Eikogram
     # knows about `rectl`, `point_l`, `color_ref`, etc. before any record class
     # is autoloaded. Referencing the constant triggers the autoload of
     # emf/binary/types, which calls register() for each primitive.
-    Binary::Types
+    #
+    # BindataReadLength caps BinData's raw reads at the bytes remaining, so a
+    # document length field beyond a 32-bit long takes the short-read IOError
+    # path on Windows instead of raising RangeError. Referencing the constant
+    # installs it.
+    [Binary::Types, BindataReadLength]
   end
 end

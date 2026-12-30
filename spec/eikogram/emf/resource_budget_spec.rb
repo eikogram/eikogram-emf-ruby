@@ -37,6 +37,15 @@ RSpec.describe Eikogram::Emf::ResourceBudget do
       .to raise_error(Eikogram::Emf::ResourceLimitError) { |error| expect(error.actual).to eq(108) }
     expect(described_class.check!(bytes, limits: { allocated_bytes: 0, work_units: 8 })).to be(true)
   end
+
+  it "charges records after a short described header" do
+    bytes = minimal_resource_emf
+    bytes[4, 4] = [92].pack("V")
+    bytes[60, 8] = [2, 88].pack("V2")
+    bytes << "A\0\0\0" << resource_record(14, 20)
+    expect { described_class.check!(bytes, limits: { record_count: 1 }) }
+      .to raise_error(Eikogram::Emf::ResourceLimitError) { |error| expect(error.actual).to eq(2) }
+  end
 end
 
 RSpec.describe Eikogram::Emf::ResourceBudget, "native charge parity" do

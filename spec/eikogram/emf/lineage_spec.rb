@@ -16,7 +16,44 @@ RSpec.describe "emf-rs lineage manifest" do
     expect(File).to exist(manifest_path)
     expect(manifest).to be_a(Hash)
     expect(manifest.dig("upstream", "repo")).to eq("eikogram/eikogram-emf")
-    expect(manifest["sync_direction"]).to be_a(String).and(satisfy { |s| !s.empty? })
+  end
+
+  def settled_sync_direction?(direction, crates)
+    return false unless %w[vendored-is-source upstream-mirror interim-pin-until-engines-1.0].include?(direction)
+    return true unless direction == "upstream-mirror"
+
+    crates.values.all? { |crate| crate["origin"] == "mirrored" }
+  end
+
+  it "accepts both non-mirror directions for vendored crates" do
+    crates = { "engine" => { "origin" => "vendored-only" } }
+    expect(settled_sync_direction?("vendored-is-source", crates)).to be(true)
+    expect(settled_sync_direction?("interim-pin-until-engines-1.0", crates)).to be(true)
+  end
+
+  [nil, "", "undecided", "undecided: interim pin", "unknown"].each do |direction|
+    it "rejects #{direction.inspect} as a sync direction" do
+      expect(settled_sync_direction?(direction, manifest["crates"])).to be(false)
+    end
+  end
+
+  it "requires every crate to be mirrored for upstream-mirror" do
+    crates = { "engine" => { "origin" => "mirrored" } }
+    expect(settled_sync_direction?("upstream-mirror", crates)).to be(true)
+    crates["ffi"] = { "origin" => "vendored-only" }
+    expect(settled_sync_direction?("upstream-mirror", crates)).to be(false)
+  end
+
+  it "requires a settled sync direction consistent with the manifest's crate origins" do
+    direction = manifest.fetch("sync_direction")
+    expect(direction).not_to match(/undecided/i)
+    message = "Invalid sync_direction #{direction.inspect} for the declared crate origins"
+    expect(settled_sync_direction?(direction, manifest["crates"])).to be(true), message
+  end
+
+  it "cites the c3 divergence report in the sync direction rationale" do
+    rationale = File.read(manifest_path)[/^# (.+)\nsync_direction:/, 1]
+    expect(rationale).to match(/\b(?:c3|1782-03|mycroft)\b/i)
   end
 
   it "classifies every workspace member and nothing else" do
@@ -44,6 +81,21 @@ RSpec.describe "emf-rs lineage manifest" do
     ffi = manifest.dig("crates", "eikogram-emf-ffi")
     ffi["exports"].each { |sym| expect(header).to match(/\b#{sym}\s*\(/) }
     ffi["not_exported"].each { |sym| expect(header).not_to match(/\b#{sym}\b/) }
+  end
+
+  describe "README.adoc" do
+    let(:readme) { File.read(File.join(root, "README.adoc")) }
+
+    it "mentions emf-rs/LINEAGE.yml" do
+      expect(readme).to include("emf-rs/LINEAGE.yml")
+    end
+
+    it "gives every paragraph naming a native ABI one of the two lineage labels" do
+      labels = ["vendored `emf-rs/`", "eikogram/eikogram-emf"]
+      paragraphs = readme.split(/\n\s*\n/).grep(/\b(snapshot|record) ABI\b/i)
+      expect(paragraphs).not_to be_empty
+      expect(paragraphs.reject { |para| labels.any? { |l| para.include?(l) } }).to eq([])
+    end
   end
 
   describe "native lanes" do
@@ -142,17 +194,19 @@ RSpec.describe "emf-rs lineage manifest" do
       expect(lanes.dig("record_abi", "markers")).to eq(%w[emf_rs_version emf_record_payload])
     end
 
+    let(:readme) { File.read(File.join(root, "README.adoc")) }
+    let(:lineage_section) { readme[/^==== Native lineage\n(.*?)(?=^==+ |\z)/m, 1] }
+
     it "documents every lane and its lineage in the README Native lineage section" do
-      readme = File.read(File.join(root, "README.adoc"))
       expect(readme).to include("emf-rs/LINEAGE.yml")
       intro = readme[/\A.*?\n\n(.*?)\n\n/m, 1]
       status_bullet = readme[/^\* \*\*Native backend\*\*:.*?(?=^\* |^$)/m]
       [intro, status_bullet].each do |claim|
         expect(claim).to include("<<Native lineage>>")
       end
-      section = readme[/^==== Native lineage\n(.*?)(?=^==+ |\z)/m, 1]
+      section = lineage_section
       expect(section).not_to be_nil
-      expect(section).to include("emf-rs/LINEAGE.yml", manifest["sync_direction"])
+      expect(section).to include("emf-rs/LINEAGE.yml")
       lanes.each do |name, lane|
         row = section.lines.find { |line| line.start_with?("|`#{name}`") }
         expect(row).not_to be_nil, "README Native lineage has no row for lane #{name}"
@@ -165,6 +219,11 @@ RSpec.describe "emf-rs lineage manifest" do
           expect(cells).to include(lane["upstream"])
         end
       end
+    end
+
+    it "states the settled manifest direction in the README Native lineage section" do
+      expect(lineage_section).not_to include("undecided")
+      expect(lineage_section).to include(manifest["sync_direction"])
     end
   end
 end

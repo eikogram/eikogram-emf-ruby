@@ -2,8 +2,9 @@
 
 `eikogram-emf` is a clean-room Ruby parser with an optional Rust native backend
 (the snapshot ABI binding and the magnus lane are built from the vendored
-`emf-rs/` tree, the record ABI binding from eikogram/eikogram-emf at the
-pinned revision; see <<Native lineage>>) for the three Microsoft Windows
+`emf-rs/` workspace in this gem, the record ABI binding from eikogram/eikogram-emf
+(https://github.com/eikogram/eikogram-emf[repository]) at a pinned revision; see
+<<Native lineage>> and link:emf-rs/LINEAGE.yml[emf-rs/LINEAGE.yml]) for the three Microsoft Windows
 metafile formats:
 
 * **WMF** — Windows Metafile (see MS-WMF, kaitai `wmf.ksy`)
@@ -25,12 +26,14 @@ wrapper around the GPLv2 `libemf2svg` C library.
   are implemented.
 * **Native backend**: two bindings, chosen by the ABI of the installed library
   (<<Native library ABIs>>), plus an in-gem magnus lane. Each native path comes
-  from a named source tree (<<Native lineage>>): the snapshot ABI binding and
+  from a named source tree (<<Native lineage>>, manifest:
+  link:emf-rs/LINEAGE.yml[emf-rs/LINEAGE.yml]): the snapshot ABI binding and
   the magnus lane are built from the vendored `emf-rs/` workspace, which is not
-  the eikogram/eikogram-emf engine. The snapshot ABI binding (Rust decoding and a Ruby
+  the eikogram/eikogram-emf engine.
+  The snapshot ABI binding (vendored `emf-rs/` in this gem: Rust decoding and a Ruby
   adapter) matches the Ruby backend on the valid and corrupt fixture corpora,
-  every EMF record type and mutated WMF input. The record ABI binding of the
-  https://github.com/eikogram/eikogram-emf[eikogram/eikogram-emf] workspace frames EMF and EMF+
+  every EMF record type and mutated WMF input. The record ABI binding of
+  https://github.com/eikogram/eikogram-emf[eikogram/eikogram-emf] at the pinned revision frames EMF and EMF+
   records in Rust and reads them in Ruby; it matches the Ruby backend on both
   corpora and parses no faster. Installed platform qualification remains open.
 * **Qualification**: implementation does not imply complete format coverage or
@@ -72,7 +75,7 @@ its result describes the current settings rather than pinning future operations.
 
 Other values raise `ArgumentError`. A parsing or serialization error after
 backend selection propagates to the caller; it is not retried using Ruby.
-The one exception is the record ABI's framer declining an input, which is a
+The one exception is the record ABI's (eikogram/eikogram-emf) framer declining an input, which is a
 hand-over to the Ruby parser, not an error (<<Native library ABIs>>).
 Both backends return the existing Ruby model and use the Ruby binary writers
 for serialization, including mutable wire records.
@@ -90,30 +93,36 @@ Use the appropriate shared-library filename for the platform. An empty override
 makes native loading unavailable. Native installation and platform support must
 be qualified using link:TODO.plan/08-platform-delivery.md[the delivery checks];
 the source implementation alone does not establish an available platform gem.
-The packaged manifest describes the snapshot ABI only (ABI version 1); a record
-ABI library is reached through `EMF_NATIVE_LIBRARY`.
+The packaged manifest describes the snapshot ABI only (ABI version 1, vendored `emf-rs/`); a record
+ABI library (eikogram/eikogram-emf) is reached through `EMF_NATIVE_LIBRARY`.
 
 [[Native library ABIs]]
 === Native library ABIs
 
 The binding is chosen from the symbols the installed library exports, never
-from its file name or version:
+from its file name or version. Each ABI has its own lineage, recorded in
+link:emf-rs/LINEAGE.yml[emf-rs/LINEAGE.yml]: the snapshot ABI comes from the
+vendored `emf-rs/` in this gem, the record ABI from eikogram/eikogram-emf at the
+pinned revision.
 
-[cols="1,2,2",options="header"]
+[cols="1,2,2,2",options="header"]
 |===
-|ABI |Told by |What crosses into Ruby
+|ABI |Told by |What crosses into Ruby |Lineage
 
 |Snapshot ABI
 |`emf_abi_version`
 |Rust decodes the whole document and hands over one typed snapshot.
+|From the vendored `emf-rs/` in this gem
 
 |Record ABI
 |`emf_rs_version`, `emf_record_payload`
 |Rust frames the records and hands over each record's type, size and parameter bytes.
+|eikogram/eikogram-emf at the pinned revision
 |===
 
-The record ABI is what the https://github.com/eikogram/eikogram-emf[emf-rs] workspace
-ships today. Its binding states exactly what it does:
+The record ABI is what the https://github.com/eikogram/eikogram-emf[eikogram/eikogram-emf]
+workspace ships today, at the revision pinned in link:emf-rs/LINEAGE.yml[emf-rs/LINEAGE.yml].
+Its binding states exactly what it does:
 
 * *Framed in Rust:* the type and size of every record of an EMF or EMF+ file.
   Ruby then reads each record with the readers the Ruby backend uses, so the
@@ -121,7 +130,7 @@ ships today. Its binding states exactly what it does:
   parse.
 * *Not accelerated:* reading a record's fields, which is most of what a parse
   costs. The ABI carries parameter bytes, none of their decoded values. On the
-  208 valid fixtures of this corpus the record ABI binding takes about one and a
+  208 valid fixtures of this corpus the record ABI binding (eikogram/eikogram-emf) takes about one and a
   half times the Ruby backend's parse time, since each record costs two calls
   across the FFI boundary. It is not a speed-up; `EMF_BACKEND=ruby` is the
   faster setting with a record ABI library installed.
@@ -134,7 +143,7 @@ ships today. Its binding states exactly what it does:
   still reports `:native` for it, and nothing in the result says which path
   framed the file.
 
-The specs of the record ABI binding take the library from
+The specs of the record ABI binding (eikogram/eikogram-emf) take the library from
 `EMF_TEST_RECORD_ABI_LIBRARY`, or from a build in a sibling `emf-rs`
 checkout, and skip when there is none.
 
@@ -187,8 +196,9 @@ manifest; a spec keeps this table in step with it.
 |https://github.com/eikogram/eikogram-emf[eikogram/eikogram-emf] (emf-rs) at the pinned `record_abi_revision`.
 |===
 
-The vendored `emf-rs/` tree and the upstream engine are not the same code. The
-current sync direction is "undecided: interim pin". See
+The sync direction is `interim-pin-until-engines-1.0`. Until engines 1.0,
+`snapshot` and `magnus` keep using the vendored `emf-rs/` workspace.
+Only `record_abi` tracks the upstream revision pinned in
 link:emf-rs/LINEAGE.yml[emf-rs/LINEAGE.yml].
 
 The converged EMF Rust lineage publishes from
@@ -226,7 +236,7 @@ are the main Ractor's.
 |`Eikogram::Emf.detect_format`
 |The format.
 
-|The pure-Ruby parser (`EMF_BACKEND=ruby`, `EMF_PURE_RUBY=1`), the record ABI lane, the Fiddle lane (`EMF_NATIVE_LIBRARY`), EMF serialization (its header is written from a wire), a record's `wire` and its `values`
+|The pure-Ruby parser (`EMF_BACKEND=ruby`, `EMF_PURE_RUBY=1`), the record ABI lane (eikogram/eikogram-emf), the Fiddle lane (`EMF_NATIVE_LIBRARY`), EMF serialization (its header is written from a wire), a record's `wire` and its `values`
 |`Eikogram::Emf::MainRactorRequiredError`, naming the reason. A document holding a record the magnus lane cannot decode belongs here too: that record's recovery and diagnostics are the Ruby parser's.
 |===
 
@@ -389,6 +399,30 @@ The `timestamp` line is left out by `timestamp: false`.
 
 With `profile: :tolerant` the same file is `valid: true`. The finding moves to
 `warnings`, and `context.waiver` carries the written reason.
+
+=== The lens_core report
+
+`Eikogram::Emf.validate(input, profile: :strict, timestamp: nil)` runs the same
+engine and renders its findings as
+https://github.com/claricle/lens_core[lens_core] diagnostics v1, in the embedded
+lens `Eikogram::Emf::Conform` (the former standalone `eikogram-emf-conform`
+gem). `Eikogram::Emf.validate_file(path, profile:, timestamp:)` does the same
+for a file path. `input` is a path, raw bytes or a parsed `Metafile`; `profile:`
+is `:strict` (the default) or `:tolerant`; `timestamp:` is caller-supplied and
+never defaulted.
+
+  report = Eikogram::Emf.validate("image.emf", profile: :tolerant)
+  report.valid                        # => true
+  report.profile.id                   # => "emf-tolerant"
+  report.producer.name                # => "eikogram-emf"
+  report.diagnostics.first.kind       # => "record_type"
+
+The profile id is `emf-strict` or `emf-tolerant`, and the report's producer is
+`eikogram-emf` at the gem's `Eikogram::Emf::VERSION`. Each diagnostic carries
+the rule id as `requirement_id`, the cited MS-EMF, MS-EMFPLUS or MS-WMF clause,
+and a binary location with the file byte offset, record index and record type
+where known. `Eikogram::Emf::Conform.check` answers the internal `Report`
+described above.
 
 === Comparing backends
 

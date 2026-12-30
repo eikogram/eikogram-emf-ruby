@@ -56,6 +56,18 @@ RSpec.describe "EMF header layout variants across backends" do
   end
 
   describe "every permitted layout" do
+    [92, 96, 116].each do |size|
+      it "preserves a UTF-16 description at byte 88 in a #{size}-byte header" do
+        chars = (size - 88) / 2
+        input = wire.stream(size, n_description: chars, off_description: 88)
+        input[88, size - 88] = ("A\0".b * (chars - 1)) + "\0\0".b
+        seen = expect_identical_and_exact(input)
+
+        expect(seen[:scalars]).to include(cb_pixel_format: 0, trailing: input.byteslice(88...size))
+        expect(seen[:records]).to eq([wire::FOLLOWING, wire::EOF_RECORD])
+      end
+    end
+
     # 88 = base, 100 = + pixel format, 108 = + micrometers, larger = opaque extension tail.
     [88, 100, 108, 112, 124, 132, 252].each do |size|
       it "parses a #{size}-byte header identically and round-trips exactly" do
@@ -131,6 +143,13 @@ RSpec.describe "EMF header layout variants across backends" do
   end
 
   describe "headers both backends must reject" do
+    it "rejects a description that leaves a partial header extension" do
+      input = wire.stream(108, n_description: 2, off_description: 104)
+      backends.each do |backend|
+        expect { observe(backend, input) }.to raise_error(Eikogram::Emf::FormatError)
+      end
+    end
+
     {
       "a non-header first record type" => -> { wire.header(108, type: 2) + wire::EOF_RECORD },
       "a missing EMF signature" => -> { wire.stream(108, signature: 0x464D4521) },
