@@ -30,6 +30,7 @@ module Eikogram
     autoload :ColorContext, "eikogram/emf/color_context"
     autoload :Coverage, "eikogram/emf/coverage"
     autoload :Lossiness, "eikogram/emf/lossiness"
+    autoload :BindataReadLength, "eikogram/emf/bindata_read_length"
 
     # The Ractor that loaded the gem: the only one allowed to publish global
     # read-only content (see .read_only).
@@ -127,6 +128,11 @@ module Eikogram
     # knows about `rectl`, `point_l`, `color_ref`, etc. before any record class
     # is autoloaded. Referencing the constant triggers the autoload of
     # emf/binary/types, which calls register() for each primitive.
-    Binary::Types
+    #
+    # BindataReadLength caps BinData's raw reads at the bytes remaining, so a
+    # document length field beyond a 32-bit long takes the short-read IOError
+    # path on Windows instead of raising RangeError. Referencing the constant
+    # installs it.
+    [Binary::Types, BindataReadLength]
   end
 end
