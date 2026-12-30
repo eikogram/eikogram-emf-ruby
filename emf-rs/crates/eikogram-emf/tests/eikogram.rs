@@ -11,7 +11,7 @@ use eikogram::{
     ShapeKind, ToDrawing,
 };
 use eikogram_emf::eikogram::{
-    drawing_to_emf, render, render_with_loss, LoweringFailure, RenderOptions,
+    drawing_to_emf, render, render_with_loss, LoweringFailure, RenderFailure, RenderOptions,
 };
 use eikogram_emf::{parse, serialize, Document, ParseLimits};
 
@@ -53,6 +53,51 @@ fn minimal_document_bytes() -> Vec<u8> {
     bytes.extend(rectangle([10, 10, 60, 40]));
     bytes.extend(eof());
     bytes
+}
+
+#[test]
+fn described_headers_keep_text_out_of_the_optional_fields() {
+    for (offset, size) in [(88u32, 92u32), (88, 96), (88, 108), (100, 104), (108, 112)] {
+        let mut bytes = header([0, 0, 100, 50]);
+        bytes[4..8].copy_from_slice(&size.to_le_bytes());
+        bytes[60..64].copy_from_slice(&((size - offset) / 2).to_le_bytes());
+        bytes[64..68].copy_from_slice(&offset.to_le_bytes());
+        bytes.resize(offset as usize, 0);
+        bytes.extend_from_slice(&[b'A', 0]);
+        bytes.resize(size as usize, 0);
+        bytes.extend(rectangle([10, 10, 60, 40]));
+        bytes.extend(eof());
+
+        let doc = parse(&bytes, &ParseLimits::default()).expect("described header");
+        assert_eq!(doc.header().pixel_format.is_some(), offset >= 100);
+        assert_eq!(doc.header().micrometers.is_some(), offset >= 108);
+        assert_eq!(doc.records()[0].offset(), size as usize);
+        assert_eq!(serialize(&doc).unwrap(), bytes);
+        assert!(!doc.to_drawing().unwrap().items.is_empty());
+    }
+}
+
+#[test]
+fn broken_framing_round_trips_but_cannot_project_a_partial_drawing() {
+    let mut prefix = header([0, 0, 100, 50]);
+    prefix.extend(rectangle([10, 10, 60, 40]));
+    let mut zero = record(43, &[]);
+    zero[4..8].fill(0);
+    zero.extend(eof());
+    for tail in [zero, eof()[..5].to_vec(), eof()[..12].to_vec(), vec![]] {
+        let bytes = [prefix.as_slice(), &tail].concat();
+        let doc = parse(&bytes, &ParseLimits::default()).expect("recover for inspection");
+        assert_eq!(serialize(&doc).unwrap(), bytes);
+        assert!(matches!(
+            render(&doc, &RenderOptions::default()),
+            Err(RenderFailure::Decode(_))
+        ));
+        let loss = doc.to_drawing().expect_err("partial drawing");
+        assert_eq!(loss.entries()[0].code, "emf-parse");
+        if !tail.is_empty() {
+            assert!(loss.entries()[0].detail.contains("offset 112"));
+        }
+    }
 }
 
 #[test]
