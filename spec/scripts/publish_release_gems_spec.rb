@@ -188,7 +188,7 @@ RSpec.describe "script/publish_release_gems" do
     expect(triggers.dig("workflow_dispatch", "inputs", "dry_run", "default")).to be(true)
     publish_job = workflow.dig("jobs", "publish")
     expect(publish_job["if"]).to eq("${{ !inputs.dry_run }}")
-    expect(publish_job["permissions"]).to eq("contents" => "read", "id-token" => "write")
+    expect(publish_job["permissions"]).to eq("contents" => "write", "id-token" => "write", "attestations" => "write")
     expect(publish_job).not_to have_key("environment")
     credentials = publish_job["steps"].filter_map { |step| step["uses"] }.grep(%r{rubygems/configure-rubygems-credentials@})
     expect(credentials).to eq(["rubygems/configure-rubygems-credentials@dc5a8d8553e6ee01fc26761a49e99e733d17954a"])
