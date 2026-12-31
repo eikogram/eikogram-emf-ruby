@@ -25,6 +25,13 @@ RSpec.describe "native lineage qualifiers" do
     expect(lineage).to include("emf-rs/LINEAGE.yml")
   end
 
+  %w[README.adoc emf-rs/README.md emf-rs/LINEAGE.yml].each do |path|
+    it "keeps #105 out of the vendored workspace retirement plan in #{path}" do
+      references = File.readlines(File.join(root, path)).grep(%r{#105\b|eikogram/eikogram-emf-ruby/issues/105\b})
+      expect(references).to be_empty
+    end
+  end
+
   it "names vendored next to the snapshot ABI binding and the magnus lane" do
     expect(row(lineage, "Snapshot ABI binding")).to match(/vendored/i)
     expect(row(lineage, "Magnus lane (`ext/emf_native`)")).to match(/vendored/i)
