@@ -43,6 +43,128 @@ claim that every payload variant or playback behavior has acceptance coverage.
 Ruby codec paths above are relative to `lib/eikogram/emf/wmf/`; Rust paths are relative
 to `emf-rs/crates/eikogram-emf/src/` or its sibling `tests/` directory.
 
+## Eikogram playback
+
+`emf-rs/crates/eikogram-emf/src/eikogram/wmf.rs` projects a parsed
+`wmf::Document` into the Eikogram Drawing Model (`eikogram::Drawing`) with a
+`LossReport` (step 1 of claricle/claricle#191):
+
+- `eikogram::wmf::playback(&wmf::Document) -> Result<(Drawing, LossReport), PlaybackFailure>`
+- `impl eikogram::ToDrawing for wmf::Document` (answers `Err(loss)` whenever
+  the report is not faithful, matching the EMF projection)
+- `PlaybackFailure::Decode` for truncated framing or a missing/invalid EOF;
+  `PlaybackFailure::Dimension` for degenerate placeable bounds or a
+  standard-only metafile with no drawn content.
+
+### Playback semantics
+
+- **Canvas and preamble** — a placeable metafile uses its bounding box
+  (`right - left`, `bottom - top`) with the corner as preamble anchor; a
+  standard-only metafile uses the drawn items' bounding box (at least 1 x 1)
+  and the preamble shifts it to the origin.
+- **Coordinates** — the GDI logical-to-device transform applies mapping mode,
+  window/viewport origins and extents. `MM_TEXT` is the identity scale;
+  `MM_ANISOTROPIC` uses each axis ratio; `MM_ISOTROPIC` uses the smaller axis
+  scale magnitude on both axes; metric modes (`MM_LOMETRIC`, `MM_HIMETRIC`,
+  `MM_LOENGLISH`, `MM_HIENGLISH`, `MM_TWIPS`) scale through the placeable
+  header's `inch` (device units per inch; 96 when absent or zero) with
+  positive-y-up orientation. Extents default to 1:1 and zero extents fall back
+  to 1:1. `SetWindowOrg`/`SetViewportOrg`, their `Offset*` records and
+  `ScaleWindowExt`/`ScaleViewportExt` update the transform.
+- **State** — `SaveDC` snapshots the full device context (including mapping
+  state, selections, palette and clip). `RestoreDC` addresses saved levels with
+  GDI's negative-relative/positive-absolute rule; levels are non-popping, like
+  the crate's EMF device-context stack.
+- **Objects** — creation records occupy the slot the parser assigned
+  (`Record::object_index`); `SelectObject`/`DeleteObject` address those slots,
+  and stock objects are selected through `0x8000..0x8008`
+  (white/ltgray/gray/dkgray/black/null brush, white/black/null pen). Defaults:
+  solid black one-unit pen, solid white brush, 12-unit default font, black
+  text on white, opaque background mode, `MM_TEXT`.
+- **Paint** — closed shapes resolve the brush as fill and the pen as stroke
+  (solid, dash/dot patterns, cap/join style bits); open paths stroke only;
+  null pens emit no stroke and hollow brushes emit `FillStyle::None`. Hatched
+  brushes define a `HatchPatternDef` (`hatch-N`) and fill through it; pattern
+  and DIB-pattern brushes decode their bitmap to a PNG and define a
+  `RasterPatternDef` (`img-N-ref`).
+- **Raster** — `BitBlt`, `StretchBlt`, `DIBBitBlt`, `DIBStretchBlt`,
+  `SetDibToDev` and `StretchDib` lower the source to a calibrated `ImageDraw`
+  at the mapped destination. `BitBlt`/`StretchBlt` sources are `Bitmap16`
+  (1/4/8/16/24/32 bpp); DIB sources cover `BITMAPCOREHEADER` and
+  `BITMAPINFOHEADER` BI_RGB/BI_BITFIELDS/BI_JPEG/BI_PNG, with
+  `DIB_PAL_COLORS`/`DIB_PAL_INDICES` resolved through the selected palette.
+  `PatBlt` fills with the current brush for `PATCOPY` and a solid colour for
+  `BLACKNESS`/`WHITENESS`; `SetPixel` lowers to a one-unit filled square.
+- **Text** — `TextOut` and `ExtTextOut` emit a `TextDraw` with the mapped
+  position, resolved font height, face, weight, italic/underline/strikeout,
+  escapement rotation, text colour and alignment anchor/baseline.
+  `ETO_OPAQUE` emits the background rectangle; `ETO_CLIPPED` defines a clip
+  for the text run alone.
+- **Clipping and regions** — `IntersectClipRect` intersects the current clip
+  and defines a new `ClipDef` using the crate's BSD-rand id stream;
+  `OffsetClipRgn` shifts it. Region objects retain their scan spans:
+  `SelectClipRegion` defines the region path as the clip, `FillRegion` and
+  `PaintRegion` fill the region path (with the referenced/current brush), and
+  `FrameRegion` strokes the region outline with a solid brush at the larger of
+  the two mapped frame extents.
+
+### Loss codes
+
+Every unrepresentable record or state change is recorded in the `LossReport`
+with a stable code (constants exported from `eikogram::wmf`):
+
+| Code | Trigger |
+| --- | --- |
+| `wmf-record-malformed` | a recognized record whose typed payload failed to decode was skipped |
+| `wmf-record-unsupported` | an unknown or unplayed record function was skipped |
+| `wmf-escape-unsupported` | a `META_ESCAPE` printer escape was not played |
+| `wmf-version-unsupported` | the header version is neither `0x0100` nor `0x0300` |
+| `wmf-dib-version-unsupported` | a DIB-bearing record in version `0x0100` |
+| `wmf-placeable-checksum-mismatch` | the placeable checksum did not match |
+| `wmf-map-mode-unsupported` | `SetMapMode` carried an unknown mode; played as `MM_TEXT` |
+| `wmf-scale-extent-invalid` | `ScaleWindowExt`/`ScaleViewportExt` zero denominator |
+| `wmf-object-invalid` | a record referenced a missing or wrong-kind object |
+| `wmf-object-table-full` | an object creator had no free slot |
+| `wmf-stock-object-unknown` | `SelectObject` named an unknown stock object |
+| `wmf-restore-dc-invalid` | `RestoreDC` addressed a level that does not exist |
+| `wmf-clip-exclude-unsupported` | `ExcludeClipRect` is not representable; clip unchanged |
+| `wmf-region-invert-unsupported` | `InvertRegion` requires pixel inversion |
+| `wmf-region-frame-unsupported` | `FrameRegion` with a non-solid or hollow brush |
+| `wmf-flood-fill-unsupported` | `FloodFill`/`ExtFloodFill` need a source surface |
+| `wmf-raster-op-unsupported` | a raster operation other than `SRCCOPY`/`PATCOPY`/`BLACKNESS`/`WHITENESS` |
+| `wmf-bitmap-source-absent` | a bitmap transfer without an embedded source bitmap |
+| `wmf-bitmap-crop-unsupported` | a source rectangle offset from or smaller than the bitmap |
+| `wmf-dib-unsupported` | an undecodable bitmap or DIB payload |
+| `wmf-palette-missing` | palette-indexed pixels without a usable selected palette |
+| `wmf-palette-not-selected` | a palette mutation record with no selected palette |
+| `wmf-poly-invalid` | polygon counts disagree with the point array |
+| `wmf-text-glyph-index` | `ExtTextOut` with `ETO_GLYPH_INDEX` is not played as text |
+| `wmf-text-charset-unsupported` | non-ANSI text bytes were decoded as Windows-1252 |
+| `wmf-text-spacing-ignored` | `Dx`, character extra or justification spacing is ignored |
+| `wmf-text-options-unsupported` | other option bits or `TA_UPDATECP` are not represented |
+| `wmf-pen-style-unsupported` | a pen style outside `PS_SOLID`..`PS_INSIDEFRAME` |
+| `wmf-brush-style-unsupported` | a `CreateBrushIndirect` style not solid/null/hatched |
+| `wmf-rop2-unsupported` | `SetRop2` with a mix mode other than `R2_COPYPEN` |
+| `wmf-poly-fill-mode-unsupported` | `SetPolyFillMode` other than alternate |
+| `wmf-layout-unsupported` | `SetLayout` other than left-to-right |
+
+### Evidence and remaining gaps
+
+`emf-rs/crates/eikogram-emf/tests/wmf_playback.rs` builds real WMF bytes and
+covers shapes, window/viewport mapping and all mapping modes, pen/brush/stock
+selection, state save/restore, text runs (opaque/clipped), clipping and region
+records, bitmap lowering, loss entries, determinism and failure modes. Unit
+tests in `src/eikogram/wmf.rs` cover the DIB and Bitmap16 pixel decoders
+against real packed byte layouts.
+
+Remaining gaps: only the WMF -> Drawing direction is implemented (no
+`FromDrawing`); hub wiring and the Ruby handler are follow-ups. `META_ESCAPE`
+(including path escapes), `ExcludeClipRect`, flood fill, region inversion,
+non-copy raster operations, source-rectangle cropping, text justification and
+character spacing, non-Windows-1252 codepages, vertical text and bitmap
+rotation are not played and report losses. No rendering golden or licensed
+real-world WMF playback corpus is claimed yet.
+
 ## Nested payloads and native transport
 
 | Payload | Current semantic coverage | Remaining boundary |
@@ -108,6 +230,8 @@ pass is claimed here.
    reachable through the native snapshot, so parity rests on mirrored byte vectors.
 4. Supply the independent corpus, semantic/rendering and resilience evidence
    above before claiming full format acceptance.
+5. Playback follow-ups: reverse `FromDrawing` for WMF, hub wiring and the Ruby
+   handler, plus the gaps listed under "Eikogram playback" above.
 
 Items 2–3 were additive read-only capabilities; raw bytes stay the source of truth
 and unchanged documents serialize byte-identically.

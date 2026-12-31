@@ -76,6 +76,7 @@ mod raster;
 mod state;
 mod transform;
 mod wire;
+pub mod wmf;
 
 pub use lower::{drawing_to_emf, LoweringFailure};
 pub use transform::{render, render_with_loss, ProjectedDrawing, RenderOptions};
