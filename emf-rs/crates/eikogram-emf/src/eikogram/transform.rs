@@ -2567,7 +2567,7 @@ fn resolve_join(style: u32, miter_limit: f64) -> Option<LineJoin> {
     }
 }
 
-fn hatch_style_of(hatch: u32) -> HatchStyle {
+pub(super) fn hatch_style_of(hatch: u32) -> HatchStyle {
     match hatch {
         0 => HatchStyle::Horizontal,
         1 => HatchStyle::Vertical,
@@ -2674,7 +2674,7 @@ fn valid_utf16le_pairs(bytes: &[u8]) -> bool {
     true
 }
 
-fn cp1252_to_utf8(bytes: &[u8]) -> String {
+pub(super) fn cp1252_to_utf8(bytes: &[u8]) -> String {
     const HIGH: [Option<char>; 32] = [
         Some('€'),
         None,
