@@ -18,6 +18,33 @@ RSpec.describe "emf-rs lineage manifest" do
     expect(manifest.dig("upstream", "repo")).to eq("eikogram/eikogram-emf")
   end
 
+  let(:follow_up_path) { "TODO.plan/10-progress.md" }
+
+  it "links all three lineage documents to the vendored workspace follow-up" do
+    target = "#{follow_up_path}#retire-the-vendored-emf-rs-workspace"
+    links = {
+      "README.adoc" => "link:#{target}[",
+      "emf-rs/README.md" => "](../#{target})",
+      "emf-rs/LINEAGE.yml" => "https://github.com/eikogram/eikogram-emf-ruby/blob/main/#{target}"
+    }
+    links.each do |path, link|
+      text = File.read(File.join(root, path))
+      expect(text).to include(link), "Missing retirement checklist link in #{path}"
+      expect(text).not_to match(%r{#105\b|/issues/105\b}), "Stale retirement reference in #{path}"
+    end
+  end
+
+  it "tracks both lane migrations and workspace removal before closing the issue" do
+    progress = File.read(File.join(root, follow_up_path))
+    follow_up = progress[/^## Retire the vendored emf-rs workspace\n(.*?)(?=^## |\z)/m, 1]
+    expect(follow_up).not_to be_nil
+    expect(follow_up).to include("https://github.com/eikogram/eikogram-emf-ruby/issues/105")
+    %w[snapshot magnus].each do |lane|
+      expect(follow_up).to match(/^- \[.\] .*`#{lane}`.*released upstream artifacts.*emf_abi_version/)
+    end
+    expect(follow_up).to include("Remove the vendored `emf-rs/` workspace")
+  end
+
   def settled_sync_direction?(direction, crates)
     return false unless %w[vendored-is-source upstream-mirror interim-pin-until-abi-compatible-release].include?(direction)
     return true unless direction == "upstream-mirror"

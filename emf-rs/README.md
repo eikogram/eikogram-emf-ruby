@@ -6,9 +6,10 @@ byte-faithful serializer, and the eikogram projection (`ToDrawing` /
 signatures; parsing WMF returns `UnsupportedFormat`.
 
 The converged EMF Rust lineage publishes from
-[eikogram/eikogram-emf](https://github.com/eikogram/eikogram-emf); this vendored
-`emf-rs/` workspace is the gem's copy until eikogram/eikogram-emf-ruby#105
-lands (see `LINEAGE.yml`).
+[eikogram/eikogram-emf](https://github.com/eikogram/eikogram-emf). The gem builds
+`snapshot` and `magnus` from this vendored workspace. See the
+[retirement checklist](../TODO.plan/10-progress.md#retire-the-vendored-emf-rs-workspace)
+for the switch to released artifacts that provide `emf_abi_version`.
 
 ```sh
 cargo test --manifest-path emf-rs/Cargo.toml -p eikogram-emf

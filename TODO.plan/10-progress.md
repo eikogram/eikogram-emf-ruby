@@ -30,6 +30,15 @@ do not close native, performance or installed-platform acceptance.
 The detailed records below retain earlier observations. Their revisions and
 limits apply; they do not override this checkpoint or certify later source.
 
+## Retire the vendored emf-rs workspace
+
+Keep [issue #105](https://github.com/eikogram/eikogram-emf-ruby/issues/105) open
+until all three tasks are complete.
+
+- [ ] Switch `snapshot` to released upstream artifacts that export `emf_abi_version`.
+- [ ] Switch `magnus` to released upstream artifacts that export `emf_abi_version`.
+- [ ] Remove the vendored `emf-rs/` workspace.
+
 ## Work record
 
 | Package | State | Evidence / remaining work |
