@@ -196,8 +196,11 @@ manifest; a spec keeps this table in step with it.
 |https://github.com/eikogram/eikogram-emf[eikogram/eikogram-emf] (emf-rs) at the pinned `record_abi_revision`.
 |===
 
-The sync direction is `interim-pin-until-engines-1.0`. Until engines 1.0,
-`snapshot` and `magnus` keep using the vendored `emf-rs/` workspace.
+The sync direction is `interim-pin-until-abi-compatible-release`.
+Switch `snapshot` and `magnus` from the vendored `emf-rs/` workspace to released
+artifacts only when they provide the snapshot ABI, including `emf_abi_version`.
+The upstream v1.0.0 FFI source defines the record markers `emf_rs_version` and
+`emf_record_payload` but lacks `emf_abi_version`.
 Only `record_abi` tracks the upstream revision pinned in
 link:emf-rs/LINEAGE.yml[emf-rs/LINEAGE.yml].
 

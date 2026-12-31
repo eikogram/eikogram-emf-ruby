@@ -19,7 +19,7 @@ RSpec.describe "emf-rs lineage manifest" do
   end
 
   def settled_sync_direction?(direction, crates)
-    return false unless %w[vendored-is-source upstream-mirror interim-pin-until-engines-1.0].include?(direction)
+    return false unless %w[vendored-is-source upstream-mirror interim-pin-until-abi-compatible-release].include?(direction)
     return true unless direction == "upstream-mirror"
 
     crates.values.all? { |crate| crate["origin"] == "mirrored" }
@@ -28,10 +28,10 @@ RSpec.describe "emf-rs lineage manifest" do
   it "accepts both non-mirror directions for vendored crates" do
     crates = { "engine" => { "origin" => "vendored-only" } }
     expect(settled_sync_direction?("vendored-is-source", crates)).to be(true)
-    expect(settled_sync_direction?("interim-pin-until-engines-1.0", crates)).to be(true)
+    expect(settled_sync_direction?("interim-pin-until-abi-compatible-release", crates)).to be(true)
   end
 
-  [nil, "", "undecided", "undecided: interim pin", "unknown"].each do |direction|
+  [nil, "", "undecided", "undecided: interim pin", "unknown", "interim-pin-until-engines-1.0"].each do |direction|
     it "rejects #{direction.inspect} as a sync direction" do
       expect(settled_sync_direction?(direction, manifest["crates"])).to be(false)
     end
@@ -224,6 +224,17 @@ RSpec.describe "emf-rs lineage manifest" do
     it "states the settled manifest direction in the README Native lineage section" do
       expect(lineage_section).not_to include("undecided")
       expect(lineage_section).to include(manifest["sync_direction"])
+    end
+
+    it "requires released artifacts to provide the vendored lanes' snapshot ABI in both documents" do
+      vendored_lanes = %w[snapshot magnus]
+      [lineage_section, File.read(manifest_path)].each do |text|
+        condition = text.gsub(/^# /, "")[/^Switch [^.]+\./]
+        expect(condition).to include("released", "only when", "snapshot ABI")
+        vendored_lanes.each do |name|
+          expect(condition).to include("`#{name}`", *lanes.fetch(name).fetch("markers"))
+        end
+      end
     end
   end
 end
