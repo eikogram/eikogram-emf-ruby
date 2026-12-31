@@ -12,9 +12,12 @@ upstream:
   # record-abi job in .github/workflows/rust.yml checks out this revision.
   # Bump deliberately: a change of it is a change of the ABI this gem binds.
   record_abi_revision: aca581471fbbbd30a32a1886e890f33e108ae99c
-# Switch to released emf-rs artifacts once eikogram/eikogram.github.io#23 (engines 1.0) ships.
+# Switch `snapshot` and `magnus` to released emf-rs artifacts only when they
+# provide the snapshot ABI, including emf_abi_version.
+# The upstream v1.0.0 FFI source defines emf_rs_version and emf_record_payload
+# but lacks emf_abi_version.
 # Keep record_abi_revision pinned because the vendored FFI lacks emf_record_payload (Mycroft divergence report, 1782-03).
-sync_direction: interim-pin-until-engines-1.0
+sync_direction: interim-pin-until-abi-compatible-release
 # origin: vendored-only (exists only in this repo) | mirrored (copied from upstream)
 # abi: what the crate exports to C callers, or none.
 # The raster super-model and its format crates moved to the eikopixel org
