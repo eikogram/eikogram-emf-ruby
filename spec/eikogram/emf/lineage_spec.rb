@@ -18,6 +18,13 @@ RSpec.describe "emf-rs lineage manifest" do
     expect(manifest.dig("upstream", "repo")).to eq("eikogram/eikogram-emf")
   end
 
+  it "keeps the vendored workspace's retirement independent of #105" do
+    %w[README.adoc emf-rs/README.md emf-rs/LINEAGE.yml].each do |path|
+      text = File.read(File.join(root, path))
+      expect(text).not_to match(%r{#105\b|/issues/105\b}), "#{path} still names #105"
+    end
+  end
+
   def settled_sync_direction?(direction, crates)
     return false unless %w[vendored-is-source upstream-mirror interim-pin-until-abi-compatible-release].include?(direction)
     return true unless direction == "upstream-mirror"

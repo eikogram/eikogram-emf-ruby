@@ -5,10 +5,10 @@ byte-faithful serializer, and the eikogram projection (`ToDrawing` /
 `FromDrawing`). It detects EMF, Aldus placeable WMF and standard WMF
 signatures; parsing WMF returns `UnsupportedFormat`.
 
-The converged EMF Rust lineage publishes from
-[eikogram/eikogram-emf](https://github.com/eikogram/eikogram-emf); this vendored
-`emf-rs/` workspace is the gem's copy until eikogram/eikogram-emf-ruby#105
-lands (see `LINEAGE.yml`).
+[eikogram/eikogram-emf](https://github.com/eikogram/eikogram-emf) publishes the
+Rust EMF crates. The gem builds `snapshot` and `magnus` from this vendored
+workspace. Both lanes need released artifacts that export `emf_abi_version`
+before they can switch (see [`LINEAGE.yml`](LINEAGE.yml)).
 
 ```sh
 cargo test --manifest-path emf-rs/Cargo.toml -p eikogram-emf
