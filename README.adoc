@@ -204,10 +204,11 @@ The upstream v1.0.0 FFI source defines the record markers `emf_rs_version` and
 Only `record_abi` tracks the upstream revision pinned in
 link:emf-rs/LINEAGE.yml[emf-rs/LINEAGE.yml].
 
-https://github.com/eikogram/eikogram-emf[eikogram/eikogram-emf] publishes the
-`eikogram-emf-core` engine and the `eikogram-emf-ffi` C ABI. The gem still
-vendors the `eikogram-emf` format model and snapshot FFI. Retiring this copy
-requires both `snapshot` and `magnus` to use compatible upstream releases.
+The converged EMF Rust lineage publishes from
+https://github.com/eikogram/eikogram-emf[eikogram/eikogram-emf]: its
+`eikogram-emf-core` engine and `eikogram-emf-ffi` C ABI, and the `eikogram-emf`
+format model this workspace holds until the convergence
+(eikogram/eikogram-emf-ruby#105) retires the vendored copy.
 
 [[Ractors]]
 === Ractors
