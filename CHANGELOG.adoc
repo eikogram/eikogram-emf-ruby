@@ -9,6 +9,12 @@ and this project adheres to http://semver.org/spec/v2.0.0.html[Semantic Versioni
 
 === Added
 
+* WMF playback into the Eikogram Drawing Model: `eikogram_emf::eikogram::wmf::playback`
+  (and `ToDrawing for wmf::Document`) interprets GDI window/viewport transforms
+  and mapping modes, DC state, pens/brushes/fonts/palettes/regions, shapes,
+  clipping, text and bitmap transfer records into an `eikogram::Drawing` with
+  loud `wmf-*` loss codes for unsupported records.
+
 * `rake coverage:report` also writes `docs/format-coverage/counters.md`, the per-release wmf, emf and emf_plus record coverage counters stamped with the gem version; a spec fails when the committed file differs from `Eikogram::Emf::Coverage.to_markdown`.
 
 === Changed
