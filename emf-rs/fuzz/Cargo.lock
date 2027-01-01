@@ -34,7 +34,7 @@ checksum = "752013d1692ef572c40d7bb28375449d0355b400bf9541977a4fb979e0417fa3"
 
 [[package]]
 name = "eikogram-emf"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "eikogram",
  "libz-sys",
