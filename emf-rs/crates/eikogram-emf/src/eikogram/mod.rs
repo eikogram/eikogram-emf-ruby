@@ -77,9 +77,11 @@ mod state;
 mod transform;
 mod wire;
 pub mod wmf;
+pub mod wmf_write;
 
 pub use lower::{drawing_to_emf, LoweringFailure};
 pub use transform::{render, render_with_loss, ProjectedDrawing, RenderOptions};
+pub use wmf_write::{drawing_to_wmf, write_wmf, LoweredWmf};
 
 use eikogram::{Drawing, FromDrawing, LossReport, ToDrawing};
 

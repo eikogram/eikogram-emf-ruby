@@ -148,6 +148,44 @@ with a stable code (constants exported from `eikogram::wmf`):
 | `wmf-poly-fill-mode-unsupported` | `SetPolyFillMode` other than alternate |
 | `wmf-layout-unsupported` | `SetLayout` other than left-to-right |
 
+### Writer (Drawing -> placeable WMF)
+
+`emf-rs/crates/eikogram-emf/src/eikogram/wmf_write.rs` implements the reverse
+projection (step 5 of claricle/claricle#191, eikogram/eikogram-emf-ruby#212):
+
+- `eikogram::wmf::drawing_to_wmf(&Drawing) -> Result<LoweredWmf, LossReport>`
+  returns the placeable WMF bytes plus the loss report of everything WMF
+  cannot express faithfully;
+- `eikogram::wmf::write_wmf(&Drawing) -> Result<Vec<u8>, LossReport>` refuses
+  any loss (the faithful trait contract);
+- `impl eikogram::FromDrawing for wmf::Document` parses the written bytes
+  through the checked WMF parser.
+
+The writer emits the placeable header (canvas bounds, 96-dpi-scaled logical
+units an inch, checksum), the memory metafile header, and a record stream the
+existing playback accepts without loss: `MM_ANISOTROPIC` window/viewport
+mapping with a viewport-origin shift centring the content extent in the
+16-bit range, `Rectangle`/`RoundRect`/`Ellipse`/`Arc`/`Chord`/`Pie`,
+`Polygon`/`PolyPolygon`/`Polyline` (curves flattened, custom dashes cut),
+solid/hatched/DIB-pattern brushes, pens, `CreateFontIndirect` + `TextOut`,
+`StretchDib` bitmaps, and `SaveDC`/`IntersectClipRect`/`RestoreDC` clip
+scopes. A run's normalized `PathPaint` is used when it carries paint; a
+carried `device_paint` (the reverse lane's resolved pen and brush) is used
+otherwise, so SVG-ingested drawings lower faithfully.
+
+Loss codes are stable `wmf-lower-*` constants re-exported from
+`eikogram::wmf` (`LOSS_CANVAS`, `LOSS_COORDINATE`, `LOSS_TRANSFORM`,
+`LOSS_CLIP`, `LOSS_STATE`, `LOSS_PAINT`, `LOSS_FILL`, `LOSS_PATTERN`,
+`LOSS_OPACITY`, `LOSS_STROKE`, `LOSS_DASH`, `LOSS_TEXT`, `LOSS_IMAGE`,
+`LOSS_PATH`, `LOSS_OBJECTS`); an invalid canvas answers the
+`wmf-write-bounds` error. Each code is recorded once per lowering.
+
+The record layouts follow MS-WMF (clean-room); the writer design adapts
+Photocraft's `craft-metafile` WMF writer (`write::wmf`, MIT OR Apache-2.0):
+placeable checksum, lowest-free-slot object allocation, curve flattening into
+polygons/polylines, and the loss accounting style. No new dependencies were
+added; PNG payloads decode through the crate's existing raster helpers.
+
 ### Evidence and remaining gaps
 
 `emf-rs/crates/eikogram-emf/tests/wmf_playback.rs` builds real WMF bytes and
@@ -155,15 +193,20 @@ covers shapes, window/viewport mapping and all mapping modes, pen/brush/stock
 selection, state save/restore, text runs (opaque/clipped), clipping and region
 records, bitmap lowering, loss entries, determinism and failure modes. Unit
 tests in `src/eikogram/wmf.rs` cover the DIB and Bitmap16 pixel decoders
-against real packed byte layouts.
+against real packed byte layouts. `tests/wmf_write.rs` covers the writer:
+placeable/bounds/payload validation, shapes/paths/curves/arcs, text and
+bitmaps, device-paint and canvas-scale lowering, clipping, patterns, dashes,
+loss accounting, hostile inputs and WMF/EMF fixture conversions.
 
-Remaining gaps: only the WMF -> Drawing direction is implemented (no
-`FromDrawing`); hub wiring and the Ruby handler are follow-ups. `META_ESCAPE`
-(including path escapes), `ExcludeClipRect`, flood fill, region inversion,
-non-copy raster operations, source-rectangle cropping, text justification and
-character spacing, non-Windows-1252 codepages, vertical text and bitmap
-rotation are not played and report losses. No rendering golden or licensed
-real-world WMF playback corpus is claimed yet.
+Remaining gaps: the hub wiring and the Ruby handler are follow-ups
+(claricle-rs `Format::Wmf` target is claricle/claricle-rs#29). On the
+playback side `META_ESCAPE` (including path escapes), `ExcludeClipRect`,
+flood fill, region inversion, non-copy raster operations, source-rectangle
+cropping, text justification and character spacing, non-Windows-1252
+codepages, vertical text and bitmap rotation are not played and report
+losses. The writer does not encode JPEG payloads (no DIB decoder in this
+crate) and reports them. No rendering golden or licensed real-world WMF
+playback corpus is claimed yet.
 
 ## Nested payloads and native transport
 
@@ -230,8 +273,9 @@ pass is claimed here.
    reachable through the native snapshot, so parity rests on mirrored byte vectors.
 4. Supply the independent corpus, semantic/rendering and resilience evidence
    above before claiming full format acceptance.
-5. Playback follow-ups: reverse `FromDrawing` for WMF, hub wiring and the Ruby
-   handler, plus the gaps listed under "Eikogram playback" above.
+5. Playback follow-ups: hub wiring and the Ruby handler, plus the gaps listed
+   under "Eikogram playback" above. The reverse `FromDrawing`/writer for WMF
+   is implemented (see "Writer (Drawing -> placeable WMF)").
 
 Items 2–3 were additive read-only capabilities; raw bytes stay the source of truth
 and unchanged documents serialize byte-identically.
