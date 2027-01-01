@@ -191,35 +191,68 @@ native serialization kernel or establish a speedup.
 
 `bench/performance-policy.json` is the explicit regression policy. Its `status` is
 `informational`: no performance check blocks anything. It stays informational
-until a runner class is chosen, floors and the noise bound are calibrated, and a
+until a runner class is chosen, budgets, floors and the noise bound are calibrated, and a
 baseline is committed. The runner identity fields, `absolute_floor_ms` and
 `noise_bound.max_relative_spread` are deliberately `null`; the comparator treats
 them as uncalibrated, and refuses to load a `blocking` policy that leaves any of
 them unset. The policy records five warmups, at least 20 samples, median and p95,
 and a 10% median alert ratio.
 
+The policy has separate `budgets` for `ruby` and `native`. Each backend covers
+`parse` and `parse_to_serialize` for the CI smoke fixture
+(`spec/fixtures/simple/image1.emf`) and the large representative fixture
+(`spec/fixtures/emf/test-031.emf`). Keys use the full `fixture#stage` name.
+Unlisted workloads keep the relative timing checks alone.
+
+Calibrate each backend and workload separately in a reviewed PR on the chosen
+Linux runner. Use at least two baseline runs (`sampling.min_baseline_runs`) and
+round **up** after multiplying the highest observation across runs.
+
+| Inclusive ceiling | Calculation |
+| --- | --- |
+| `max_peak_rss_mb` | Highest fixture child peak (`memory.peak_rss_kb` / 1024, in MiB) × 1.25 |
+| `max_allocated_objects` | Highest stage `allocated_objects_median` × 1.10 (the same 10% margin as `alert_ratio`) |
+| `max_median_ms` | Highest stage median in milliseconds × 1.5 |
+
+Linux supplies the true high-water mark through `VmHWM`. The two stages share
+the fixture child's peak. Sampling between trials on other systems can miss it.
+The time ceiling catches large slowdowns while the ratio check still detects
+smaller regressions.
+
 Compare reports from `bench/parser.rb`:
 
 ```sh
-bundle exec ruby bench/check_regression.rb --baseline tmp/bench/base1.json --baseline tmp/bench/base2.json --candidate tmp/bench/candidate.json
+bundle exec ruby bench/check_regression.rb --baseline tmp/bench/base1.json --baseline tmp/bench/base2.json --candidate tmp/bench/candidate.json --summary-json tmp/bench/summary.json
 ```
 
-Pass `--baseline` once per repeated baseline run (at least `min_baseline_runs`),
-optionally `--policy FILE` and `--output FILE`. Per `fixture#stage` workload the
-verdict is one of:
+Pass `--baseline` once per repeated baseline run (at least `min_baseline_runs`).
+Use `--policy FILE` to select another policy and `--output FILE` to save the
+verdict JSON printed to stdout. Optional `--summary-json FILE` writes a separate
+JSON array of measured candidate stages sorted by `fixture#stage`. Each row
+contains `repo`, `path` (stage), `fixture`, `fixture_sha256`, `revision` (Git SHA),
+`runner` (backend, OS, architecture, CPU and Ruby details), `median_ms`, `p95_ms`,
+`peak_rss_mb` (MiB) and `allocated_objects` (median Ruby object count).
+Unavailable measurements are `null`.
+
+For comparable workloads the comparator checks absolute ceilings before sample
+counts, baseline noise and relative timing. A budget with any `null` ceiling
+returns `inconclusive` with reason `budget uncalibrated`. Once calibrated, any
+measured breach takes precedence over missing measurements.
 
 | Verdict | Meaning |
 | --- | --- |
-| `ok` | Candidate median is within the alert ratio of the baseline median |
+| `ok` | Candidate meets all applicable ceilings and is within the median alert ratio |
+| `over_budget` | Candidate exceeds at least one absolute ceiling |
 | `alert` | Median exceeds the alert ratio; `blocking_eligible` is true only when the slowdown also exceeds the absolute floor |
-| `inconclusive` | Too few samples or baseline runs, noise bound exceeded or uncalibrated, or an uncalibrated floor |
+| `inconclusive` | Uncalibrated budget or missing measurement, too few samples or runs, excessive or uncalibrated noise, or an uncalibrated floor |
 | `incomparable` | Fixture SHA-256 differs or the workload is missing |
 
 Reports must agree on backend, timing boundaries, machine identity (OS,
 architecture, CPU model and count, Ruby platform), native library SHA-256 and
-manifest SHA-256; otherwise nothing is compared. Exit status: 0 compared (alerts
-included while informational), 1 a `blocking` policy found a blocking-eligible
-alert or an inconclusive workload, 2 malformed input, 3 incomparable reports.
+manifest SHA-256. Otherwise nothing is compared. Exit status 0 includes alerts
+and budget breaches while informational. A `blocking` policy exits 1 for a budget
+breach, a blocking-eligible alert or an inconclusive workload. Malformed input
+exits 2 and incomparable reports exit 3.
 An independent rerun to confirm a blocking alert is the caller's step; the
 comparator does not rerun anything.
 

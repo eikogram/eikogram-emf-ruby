@@ -4,10 +4,9 @@
 require "json"
 require "optparse"
 
-# Informational comparator for bench/parser.rb reports. Compares candidate
-# medians against baseline medians under bench/performance-policy.json.
+# Compare bench/parser.rb reports against absolute budgets and baseline medians.
 # Exit status: 0 compared (alerts included while the policy is informational),
-# 1 a blocking policy found a blocking alert or inconclusive workload,
+# 1 a blocking policy found a budget breach, blocking alert or inconclusive workload,
 # 2 malformed input, 3 incomparable reports.
 module CheckRegression
   class Malformed < StandardError; end
@@ -32,6 +31,8 @@ module CheckRegression
   # Validates the policy and returns it. A blocking policy must be fully calibrated.
   class Policy
     STATUSES = %w[informational blocking].freeze
+    BACKENDS = %w[ruby native].freeze
+    LIMITS = %w[max_allocated_objects max_median_ms max_peak_rss_mb].freeze
 
     attr_reader :data
 
@@ -45,6 +46,7 @@ module CheckRegression
     def min_baseline_runs = data.dig("sampling", "min_baseline_runs")
     def alert_ratio = data["alert_ratio"]
     def noise_bound = data.dig("noise_bound", "max_relative_spread")
+    def budget(backend, workload) = data.dig("budgets", backend, workload)
 
     def floor_ns(workload)
       ms = data.dig("absolute_floor_ms", "per_workload", workload) || data.dig("absolute_floor_ms", "default")
@@ -63,7 +65,28 @@ module CheckRegression
       numbers.each { |name, value| raise Malformed, "policy #{name} must be a positive number" unless positive?(value) }
       raise Malformed, "policy noise bound must be null or positive" unless noise_bound.nil? || positive?(noise_bound)
 
+      validate_budgets(data.fetch("budgets", {}))
       validate_blocking if blocking?
+    end
+
+    def validate_budgets(budgets)
+      raise Malformed, "policy budgets must be an object" unless budgets.is_a?(Hash)
+
+      budgets.each do |backend, workloads|
+        raise Malformed, "invalid budget backend #{backend}" unless BACKENDS.include?(backend) && workloads.is_a?(Hash)
+
+        workloads.each { |name, limits| validate_limits("#{backend} #{name}", limits) }
+      end
+    end
+
+    def validate_limits(name, limits)
+      raise Malformed, "invalid budget for #{name}" unless limits.is_a?(Hash) && limits.keys.sort == LIMITS
+
+      limits.each do |key, value|
+        next if value.nil? || (value.is_a?(Numeric) && value.finite? && !value.negative?)
+
+        raise Malformed, "#{name}: #{key} must be null or a non-negative number"
+      end
     end
 
     def validate_blocking
@@ -99,17 +122,41 @@ module CheckRegression
         "manifest_sha256" => data.dig("inputs", "manifest_sha256") }
     end
 
-    # { "path#stage" => { sha256:, samples: [ns...] } } for stages that were measured.
+    # Peak RSS belongs to the fixture child and is shared by its measured stages.
     def workloads
       @workloads ||= data["fixtures"].grep(Hash).select { |f| f["status"] == "ok" }.each_with_object({}) do |fixture, all|
+        peak_kb = metric(fixture.dig("memory", "peak_rss_kb"), "peak_rss_kb")
         (fixture["stages"] || {}).each do |stage, body|
           samples = samples_of(fixture, stage, body)
-          all["#{fixture['path']}##{stage}"] = { sha256: fixture["sha256"], samples: samples } if samples
+          next unless samples
+
+          all["#{fixture['path']}##{stage}"] = {
+            sha256: fixture["sha256"], samples: samples, median_ns: CheckRegression.median(samples),
+            metrics: { "allocated_objects" => metric(body["allocated_objects_median"], "allocated_objects_median"),
+                       "peak_rss_mb" => peak_kb && (peak_kb / 1024.0) }
+          }
         end
       end
     end
 
+    def trend_summary
+      runner = identity.slice("arch", "backend", "cpu_count", "cpu_model", "os", "ruby_platform")
+      runner["ruby_version"] = data.dig("environment", "ruby", "version")
+      workloads.sort.map do |name, workload|
+        fixture, _, stage = name.rpartition("#")
+        { "repo" => "eikogram/eikogram-emf-ruby", "path" => stage, "fixture" => fixture, "fixture_sha256" => workload[:sha256],
+          "revision" => data.dig("revision", "git_sha"), "runner" => runner, "median_ms" => workload[:median_ns] / NS_PER_MS,
+          "p95_ms" => CheckRegression.p95(workload[:samples]) / NS_PER_MS, **workload[:metrics] }.sort.to_h
+      end
+    end
+
     private
+
+    def metric(value, field)
+      return value if value.nil? || (value.is_a?(Numeric) && value.finite? && !value.negative?)
+
+      raise Malformed, "#{label}: invalid #{field}"
+    end
 
     def samples_of(fixture, stage, body)
       samples = body.is_a?(Hash) ? body["samples_ns"] : nil
@@ -160,18 +207,38 @@ module CheckRegression
     end
 
     def measure(name, base, cand)
-      medians = base.map { |w| CheckRegression.median(w[:samples]) }
+      medians = base.map { |w| w[:median_ns] }
       base_median = CheckRegression.median(medians)
-      cand_median = CheckRegression.median(cand[:samples])
+      cand_median = cand[:median_ns]
       base_p95 = CheckRegression.p95(base.flat_map { |w| w[:samples] })
       stats = { "baseline_median_ns" => base_median, "candidate_median_ns" => cand_median,
                 "ratio" => ((cand_median / base_median) - 1).round(4),
                 "p95_ratio" => ((CheckRegression.p95(cand[:samples]) / base_p95) - 1).round(4) }
+      budget = @policy.budget(@candidate.data["backend"], name)
+      if budget
+        verdict = check_budget(name, budget, cand, stats)
+        return verdict if verdict
+      end
+
       reason = inconclusive_reason(base, cand, medians, base_median)
       return result(name, "inconclusive", reason, stats) if reason
       return result(name, "ok", "within alert ratio", stats) if stats["ratio"] <= @policy.alert_ratio
 
       alert(name, stats, cand_median - base_median)
+    end
+
+    def check_budget(name, budget, cand, stats)
+      return result(name, "inconclusive", "budget uncalibrated", stats) if budget.value?(nil)
+
+      metrics = cand[:metrics].merge("median_ms" => cand[:median_ns] / NS_PER_MS)
+      exceeded = budget.filter_map do |key, limit|
+        value = metrics.fetch(key.delete_prefix("max_"))
+        "#{key} exceeded (#{value} > #{limit})" if value && value > limit
+      end
+      return result(name, "over_budget", exceeded.join(", "), stats.merge("blocking_eligible" => true)) unless exceeded.empty?
+      return unless metrics.value?(nil)
+
+      result(name, "inconclusive", "missing budget measurement", stats)
     end
 
     def alert(name, stats, delta_ns)
@@ -215,23 +282,26 @@ module CheckRegression
     baselines = []
     options = { policy: DEFAULT_POLICY }
     parser = OptionParser.new do |o|
-      o.banner = "Usage: check_regression.rb --baseline FILE [--baseline FILE ...] --candidate FILE [--policy FILE] [--output FILE]"
+      o.banner = "Usage: check_regression.rb --baseline FILE [--baseline FILE ...] --candidate FILE [options]"
       o.on("--baseline FILE", "Baseline report; repeat for repeated baseline runs") { |v| baselines << v }
       o.on("--candidate FILE", "Candidate report") { |v| options[:candidate] = v }
       o.on("--policy FILE", "Policy file (default bench/performance-policy.json)") { |v| options[:policy] = v }
       o.on("--output FILE", "Also write the verdict JSON here") { |v| options[:output] = v }
+      o.on("--summary-json FILE", "Write candidate trend measurements here") { |v| options[:summary] = v }
     end
     parser.parse!(argv.dup)
     raise Malformed, "--baseline and --candidate are required" if baselines.empty? || options[:candidate].nil?
 
     policy = Policy.new(load_json(options[:policy]))
     reports = baselines.map { |p| Report.new(load_json(p), p) }
-    verdicts = Comparison.new(reports, Report.new(load_json(options[:candidate]), options[:candidate]), policy).call
+    candidate = Report.new(load_json(options[:candidate]), options[:candidate])
+    verdicts = Comparison.new(reports, candidate, policy).call
     json = JSON.pretty_generate(verdicts)
+    File.write(options[:summary], JSON.pretty_generate(candidate.trend_summary)) if options[:summary]
     File.write(options[:output], json) if options[:output]
     out.puts json
     exit_status(verdicts, policy)
-  rescue Malformed, OptionParser::ParseError => e
+  rescue Malformed, OptionParser::ParseError, SystemCallError => e
     err.puts "check_regression: #{e.message}"
     2
   end
