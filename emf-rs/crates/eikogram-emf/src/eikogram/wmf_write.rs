@@ -305,10 +305,8 @@ impl Layout {
         let y = ((p.1 * self.fit - self.vp_org.1) * self.k).round();
         let clamped = !x.is_finite()
             || !y.is_finite()
-            || x < -32768.0
-            || x > MAX_I16
-            || y < -32768.0
-            || y > MAX_I16;
+            || !(-32768.0..=MAX_I16).contains(&x)
+            || !(-32768.0..=MAX_I16).contains(&y);
         ([clamp_i16(x), clamp_i16(y)], clamped)
     }
 
@@ -2869,12 +2867,10 @@ impl Writer {
                         if let Some(contour) = current.as_mut() {
                             push_point(&mut contour.points, out);
                         }
-                    } else {
-                        if let Some(contour) = current.as_mut() {
-                            for sample in &samples {
-                                let out = layout.out_from_norm(*sample);
-                                push_point(&mut contour.points, out);
-                            }
+                    } else if let Some(contour) = current.as_mut() {
+                        for sample in &samples {
+                            let out = layout.out_from_norm(*sample);
+                            push_point(&mut contour.points, out);
                         }
                     }
                     current_norm = end_norm;

@@ -679,21 +679,28 @@ fn arc_chord_and_pie_use_the_ellipse_radials() {
             leading_fill_space: true
         }
     );
-    assert!(matches!(
-        arc_path.geometry.segments.as_slice(),
-        [
-            Segment::MoveTo { x: 100.0, y: 30.0 },
-            Segment::ArcTo {
-                rx: 50.0,
-                ry: 30.0,
-                large: false,
-                sweep: false,
-                x: 50.0,
-                y: 0.0,
-                ..
-            }
-        ]
-    ));
+    let arc_segments = arc_path.geometry.segments.as_slice();
+    assert_eq!(arc_segments.len(), 2);
+    let Segment::MoveTo { x, y } = &arc_segments[0] else {
+        panic!("expected arc start");
+    };
+    assert_eq!((*x, *y), (100.0, 30.0));
+    let Segment::ArcTo {
+        rx,
+        ry,
+        large,
+        sweep,
+        x,
+        y,
+        ..
+    } = &arc_segments[1]
+    else {
+        panic!("expected arc segment");
+    };
+    assert_eq!(
+        (*rx, *ry, *large, *sweep, *x, *y),
+        (50.0, 30.0, false, false, 50.0, 0.0)
+    );
     let DrawBody::Path(chord) = &items[1].body else {
         panic!("expected chord path");
     };
@@ -706,15 +713,15 @@ fn arc_chord_and_pie_use_the_ellipse_radials() {
         panic!("expected pie path");
     };
     assert_eq!(items[2].arrangement, Arrangement::FormClosed);
-    assert!(matches!(
-        pie.geometry.segments.as_slice(),
-        [
-            Segment::MoveTo { .. },
-            Segment::ArcTo { .. },
-            Segment::LineTo { x: 50.0, y: 30.0 },
-            Segment::Close
-        ]
-    ));
+    let pie_segments = pie.geometry.segments.as_slice();
+    assert_eq!(pie_segments.len(), 4);
+    assert!(matches!(pie_segments[0], Segment::MoveTo { .. }));
+    assert!(matches!(pie_segments[1], Segment::ArcTo { .. }));
+    let Segment::LineTo { x, y } = &pie_segments[2] else {
+        panic!("expected pie chord");
+    };
+    assert_eq!((*x, *y), (50.0, 30.0));
+    assert!(matches!(pie_segments[3], Segment::Close));
 }
 
 // ---------------------------------------------------------------------------

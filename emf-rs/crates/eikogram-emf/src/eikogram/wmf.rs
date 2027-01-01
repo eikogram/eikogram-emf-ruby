@@ -1416,12 +1416,10 @@ impl Playback {
 
     fn restore_dc(&mut self, saved: i16, offset: usize) {
         let saved = i32::from(saved);
-        let index = if saved < 0 {
-            self.stack.len() as i64 + i64::from(saved)
-        } else if saved > 0 {
-            i64::from(saved) - 1
-        } else {
-            -1
+        let index = match saved {
+            ..=-1 => self.stack.len() as i64 + i64::from(saved),
+            0 => -1,
+            1.. => i64::from(saved) - 1,
         };
         if index >= 0 && (index as usize) < self.stack.len() {
             self.dc = self.stack[index as usize].clone();
