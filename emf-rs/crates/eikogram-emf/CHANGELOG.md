@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- WMF writer: Eikogram Drawing lowering to placeable WMF (`eikogram::wmf::drawing_to_wmf`, `eikogram::wmf::write_wmf`, `FromDrawing for wmf::Document`), the reverse of `eikogram::wmf::playback`, with stable `wmf-lower-*` loss accounting (eikogram/eikogram-emf-ruby#212)
+
 ### Fixed
 
 - Use libz uLong for inflate sizes (Windows GNU build)

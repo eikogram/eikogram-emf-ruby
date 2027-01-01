@@ -1,0 +1,17 @@
+eikogram-emf
+Copyright (c) 2026 Ribose Inc.
+
+WMF writer provenance
+---------------------
+
+The WMF writer (`src/eikogram/wmf_write.rs`) is a clean-room implementation
+from the MS-WMF specification (Windows Metafile Format). Its writer design
+adapts Photocraft's craft-metafile (`craft-libs/crates/metafile`,
+`src/write/wmf.rs`): the placeable header checksum, the lowest-free-slot
+object discipline, curve flattening into polygons/polylines, and the loss
+accounting style. It adds no third-party source code.
+
+craft-libs / craft-metafile
+Copyright (c) 2026 ArtCraft Team and the craft-libs contributors.
+Licensed under the MIT License or the Apache License, Version 2.0, at your
+option (LICENSE-MIT, LICENSE-APACHE in the craft-libs repository).

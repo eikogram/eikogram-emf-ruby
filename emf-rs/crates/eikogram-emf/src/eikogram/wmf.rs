@@ -132,6 +132,15 @@ use crate::wmf::{
 };
 use crate::PaletteEntry;
 
+// The reverse projection (Drawing -> WMF bytes) lives in its own module; the
+// entry points and loss codes are re-exported here beside playback so the two
+// directions share one path.
+pub use super::wmf_write::{
+    drawing_to_wmf, write_wmf, LoweredWmf, LOSS_CANVAS, LOSS_CLIP, LOSS_COORDINATE, LOSS_DASH,
+    LOSS_FILL, LOSS_IMAGE, LOSS_OBJECTS, LOSS_OPACITY, LOSS_PAINT, LOSS_PATH, LOSS_PATTERN,
+    LOSS_STATE, LOSS_STROKE, LOSS_TEXT, LOSS_TRANSFORM, LOSS_WRITE_BOUNDS,
+};
+
 // ---------------------------------------------------------------------------
 // Stable loss codes
 // ---------------------------------------------------------------------------
