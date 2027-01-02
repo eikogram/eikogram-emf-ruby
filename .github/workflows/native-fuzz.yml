@@ -82,10 +82,10 @@ jobs:
       EMF_TEST_NATIVE_LIBRARY: ${{ github.workspace }}/emf-rs/target/release/libeikogram_emf_ffi.so
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Ruby 3.4
+      - name: Set up Ruby 4.1
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.4"
+          ruby-version: "4.1"
           bundler-cache: true
       - name: Install stable Rust
         run: |

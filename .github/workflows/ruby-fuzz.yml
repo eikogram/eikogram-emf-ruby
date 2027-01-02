@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   fuzz:
-    name: Property specs (Ruby 3.4)
+    name: Property specs (Ruby 4.1)
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -32,7 +32,7 @@ jobs:
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '3.4'
+          ruby-version: "4.1"
           bundler-cache: true
 
       - name: Run property specs

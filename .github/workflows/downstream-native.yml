@@ -45,7 +45,7 @@ jobs:
       - name: Set up Ruby for emfsvg
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.4"
+          ruby-version: "4.1"
           bundler-cache: true
           working-directory: emfsvg
 
