@@ -35,9 +35,17 @@ module Eikogram
           records.each_with_index.flat_map do |record, index|
             next [] unless record.wire_class == Emr::Binary::Records::Comment
 
-            payload = block_given? ? yield(record, index) : Emr::Parser.extract_emf_plus(record.wire)
+            payload = block_given? ? yield(record, index) : diagnostic_payload(record.wire)
             comment_diagnostics(payload, index + 1, record.offset)
           end
+        end
+
+        # Like Stream::Segment, exclude the comment tail even if it looks like a frame.
+        def diagnostic_payload(wire)
+          data = wire.data.to_s
+          return unless wire.cb_data >= 4 && data.start_with?("EMF+")
+
+          data.byteslice(4, wire.cb_data - 4)
         end
 
         def comment_diagnostics(payload, record_index, comment_offset)
@@ -45,12 +53,15 @@ module Eikogram
 
           registry = Records.registry
           call(payload, errors: []).filter_map do |frame|
-            next if registry.key?(frame.type)
+            # SetTSClip has a typed header, but its compressed rectangle data stays opaque.
+            unsupported = !registry.key?(frame.type)
+            compressed_clip = frame.type == Records::SetTSClip::TYPE && frame.flags.anybits?(Records::SetTSClip::COMPRESSED_FLAG)
+            next unless unsupported || compressed_clip
 
             # EMR header, cbData, and the EMF+ identifier occupy 16 bytes.
             Model::Diagnostic.new(format: :emf_plus, record_index: record_index, record_code: frame.type,
-                                  byte_offset: comment_offset + 16 + frame.offset, disposition: :preserved_raw,
-                                  kind: Model::Diagnostic::UNSUPPORTED_RECORD)
+                                  byte_offset: comment_offset + 16 + frame.offset, disposition: :preserved_unknown,
+                                  kind: unsupported ? Model::Diagnostic::UNSUPPORTED_RECORD : nil)
           end
         end
 

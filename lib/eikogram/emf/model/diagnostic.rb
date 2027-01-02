@@ -14,8 +14,7 @@ module Eikogram
           0x4037 => "StrokeFillPath"
         }.freeze
 
-        # The one typed kind: a record whose type the gem has no decoder for. Such a record is kept verbatim
-        # (disposition :preserved_raw); other :preserved_raw diagnostics (a record that failed to parse) have no kind.
+        # A type with no decoder. A known type with an opaque payload or a parse failure has no kind.
         UNSUPPORTED_RECORD = :unsupported_record
 
         # Where each format enumerates its record types.
@@ -28,9 +27,9 @@ module Eikogram
         attr_reader :record_index, :record_code, :record_type, :byte_offset, :disposition, :kind, :format
 
         def initialize(record_index:, record_code:, byte_offset:, disposition:, format: :emf, kind: nil)
-          raise ArgumentError, "invalid diagnostic disposition" unless %i[skipped preserved_raw].include?(disposition)
+          raise ArgumentError, "invalid diagnostic disposition" unless %i[skipped preserved_raw preserved_unknown].include?(disposition)
           raise ArgumentError, "invalid diagnostic kind" unless [nil, UNSUPPORTED_RECORD].include?(kind)
-          raise ArgumentError, "an unsupported record is preserved_raw" if kind && disposition != :preserved_raw
+          raise ArgumentError, "an unsupported record must be preserved" if kind && disposition == :skipped
           unless [record_index, record_code, byte_offset].all? { |value| value.is_a?(Integer) && value >= 0 }
             raise ArgumentError, "diagnostic positions and code must be nonnegative integers"
           end
@@ -54,19 +53,20 @@ module Eikogram
           kind == UNSUPPORTED_RECORD
         end
 
-        # The positional fields only; kind, format and citation are readers, so existing consumers of the hash are unchanged.
+        # Keep the original positional hash and its two dispositions for existing consumers.
+        # The disposition reader distinguishes unknown payloads from parse recovery.
         def to_h
           { record_index: record_index, record_code: record_code, record_type: record_type,
-            byte_offset: byte_offset, disposition: disposition }
+            byte_offset: byte_offset, disposition: disposition == :preserved_unknown ? :preserved_raw : disposition }
         end
 
         def ==(other)
-          other.is_a?(self.class) && to_h == other.to_h && kind == other.kind && format == other.format
+          other.is_a?(self.class) && to_h == other.to_h && disposition == other.disposition && kind == other.kind && format == other.format
         end
         alias eql? ==
 
         def hash
-          [to_h, kind, format].hash
+          [to_h, disposition, kind, format].hash
         end
 
         # The WMF record type names, by record function.
