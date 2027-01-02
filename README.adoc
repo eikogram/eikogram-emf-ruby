@@ -280,6 +280,28 @@ always reflect edits made through `record.wire`.
   record.values.rcl_bounds.left
   record.values.apts.map { |point| [point.x, point.y] }
 
+== Canonical serialization
+
+`Eikogram::Emf.serialize(metafile, canonical: true)` produces the same bytes
+each time for the same model, including in a fresh process. The writer uses
+the model's record order and adds no timestamps. Locale and time zone do
+not affect the bytes.
+
+* EMF recomputes derived header fields, including byte and record counts.
+  It zeroes the reserved fields and four-byte alignment padding listed in
+  the link:docs/canonical-serialization.adoc[canonical serialization rules].
+  Raw records, opaque header gaps and trailing bytes stay verbatim.
+* EMF+ frames keep their order and their original comments. Unedited frames
+  retain their bytes. Edited bodies are zero-padded to a four-byte boundary.
+* WMF records are word-aligned. The writer recomputes the file size, largest
+  record size and placeable checksum, and preserves bytes after EOF.
+
+`spec/fixtures/canonical_sha256.json` pins the SHA-256 of each fixture's
+canonical output. Inputs rejected by the parser are marked `format_error`.
+After an intentional output or fixture change, run
+`bundle exec ruby -Ilib spec/support/serialization_manifest.rb --write`
+and review the digest changes.
+
 == Command-line tool
 
   eikogram-emf version                  Print version
