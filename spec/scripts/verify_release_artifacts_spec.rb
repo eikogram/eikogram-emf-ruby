@@ -220,6 +220,33 @@ RSpec.describe "script/verify_release_artifacts" do
     targets.each { |platform, target| expect(script).to include("\"#{platform}\" => \"#{target}\"") }
   end
 
+  it "uploads coverage.json only to an existing release and fails when it is missing, never creating a release" do
+    workflow = YAML.safe_load_file(File.join(root, ".github/workflows/release.yml"))
+    job = workflow.dig("jobs", "release-asset")
+    step = job["steps"].find { |s| s["name"] == "Upload coverage.json to the release" }
+    expect(job["permissions"]).to eq("contents" => "write")
+    expect(step["env"]).to include("TAG" => "v${{ needs.version.outputs.version }}")
+    expect(step["env"]).not_to have_key("SHA")
+    run = step["run"]
+    view = run.index('gh release view "$TAG"')
+    missing = run.index('echo "release $TAG not found: create it first"')
+    exit_one = run.index("exit 1")
+    upload = run.index('gh release upload "$TAG" coverage.json --clobber')
+    expect([view, missing, exit_one, upload]).to all(be_a(Integer))
+    expect(view).to be < missing
+    expect(missing).to be < exit_one
+    expect(exit_one).to be < upload
+    expect(run).not_to include("gh release create")
+    expect(run).not_to include("git tag")
+  end
+
+  it "runs the coverage job on every dispatch, dry run or real publish" do
+    workflow = YAML.safe_load_file(File.join(root, ".github/workflows/release.yml"))
+    coverage = workflow.dig("jobs", "coverage")
+    expect(coverage).not_to have_key("if")
+    expect(coverage["needs"]).to eq("version")
+  end
+
   def tamper_library(gem_path)
     Dir.mktmpdir("emf-tamper", @tmp) do |dir|
       package = Gem::Package.new(gem_path)
