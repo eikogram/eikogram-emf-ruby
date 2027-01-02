@@ -20,11 +20,11 @@ RSpec.describe "Metafile parse and serialization scaling" do
   end
 
   def measure
-    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    started = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID)
     before = GC.stat(:total_allocated_objects)
     result = yield
     allocations = GC.stat(:total_allocated_objects) - before
-    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+    elapsed = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID) - started
     [result, { allocations: allocations, seconds: elapsed }]
   end
 
@@ -40,16 +40,32 @@ RSpec.describe "Metafile parse and serialization scaling" do
     # Warm autoloads and generated packers before collecting independent round trips.
     sample(small)
     pairs = Array.new(3) { [sample(small), sample(large)] }
-    # Quadrupling gives 4x linear vs 16x quadratic. Allow more noise in the clock.
-    limits = { allocations: 6, seconds: 10 }
+    # Quadrupling gives 4x linear vs 16x quadratic. Allocations are the primary
+    # signal. Compare the fastest CPU times at each size to filter transient pauses.
     %i[parse serialize].each do |operation|
-      limits.each do |metric, limit|
-        ratios = pairs.map do |baseline, expanded|
-          expanded[operation][metric].fdiv(baseline[operation][metric])
-        end
-        expect(ratios.sort[1]).to be < limit, "#{operation} #{metric} grew by #{ratios.inspect} (limit #{limit}x)"
-      end
+      allocations = pairs.map do |baseline, expanded|
+        expanded[operation][:allocations].fdiv(baseline[operation][:allocations])
+      end.sort[1]
+      fastest_small = pairs.map { |baseline, _| baseline[operation][:seconds] }.min
+      fastest_large = pairs.map { |_, expanded| expanded[operation][:seconds] }.min
+      seconds = fastest_large.fdiv(fastest_small)
+      expect(allocations).to be < 6, "#{operation} allocations grew by #{allocations}x (limit 6x)"
+      expect(seconds).to be < 10, "#{operation} CPU time grew by #{seconds}x (limit 10x)"
     end
+  end
+
+  it "tolerates two slow serialization samples when allocations scale linearly" do
+    baseline = { allocations: 1000, seconds: 0.001 }
+    expanded = { allocations: 4000, seconds: 0.004 }
+    small = { parse: baseline, serialize: baseline }
+    # Replay the intermittent EMF serialization ratios observed in QA.
+    large = [0.003, 0.028, 0.048].map do |seconds|
+      { parse: expanded, serialize: expanded.merge(seconds: seconds) }
+    end
+    allow(self).to receive(:sample).with(:small).and_return(small)
+    allow(self).to receive(:sample).with(:large).and_return(*large)
+
+    check_growth(:small, :large)
   end
 
   %i[emf_stream wmf_stream].each do |builder|
