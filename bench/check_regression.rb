@@ -176,13 +176,30 @@ module CheckRegression
     end
 
     def call
+      return verdicts([], budget_results) if @baselines.empty?
+
       mismatches = identity_mismatches
-      results = mismatches.empty? ? workload_results : []
+      verdicts(mismatches, mismatches.empty? ? workload_results : [])
+    end
+
+    private
+
+    def verdicts(mismatches, results)
       { "policy_status" => @policy.data["status"], "identity_mismatches" => mismatches, "workloads" => results,
         "summary" => results.map { |r| r["verdict"] }.tally }
     end
 
-    private
+    def budget_results
+      budgets = @policy.data.dig("budgets", @candidate.data["backend"])
+      raise Malformed, "no budgets for candidate backend" if budgets.nil? || budgets.empty?
+
+      budgets.sort.map do |name, limits|
+        candidate = @candidate.workloads[name]
+        raise Malformed, "missing budget workload: #{name}" unless candidate
+
+        check_budget(name, limits, candidate, {}) || result(name, "ok", "within absolute budgets")
+      end
+    end
 
     def identity_mismatches
       reference = @baselines.first.identity
@@ -216,6 +233,8 @@ module CheckRegression
                 "p95_ratio" => ((CheckRegression.p95(cand[:samples]) / base_p95) - 1).round(4) }
       budget = @policy.budget(@candidate.data["backend"], name)
       if budget
+        return result(name, "inconclusive", "budget uncalibrated", stats) if budget.value?(nil)
+
         verdict = check_budget(name, budget, cand, stats)
         return verdict if verdict
       end
@@ -228,14 +247,15 @@ module CheckRegression
     end
 
     def check_budget(name, budget, cand, stats)
-      return result(name, "inconclusive", "budget uncalibrated", stats) if budget.value?(nil)
-
       metrics = cand[:metrics].merge("median_ms" => cand[:median_ns] / NS_PER_MS)
-      exceeded = budget.filter_map do |key, limit|
+      exceeded = budget.compact.filter_map do |key, limit|
         value = metrics.fetch(key.delete_prefix("max_"))
+        raise Malformed, "missing measurement for #{name}: #{key}" if value.nil? && @baselines.empty?
+
         "#{key} exceeded (#{value} > #{limit})" if value && value > limit
       end
       return result(name, "over_budget", exceeded.join(", "), stats.merge("blocking_eligible" => true)) unless exceeded.empty?
+      return result(name, "inconclusive", "budget uncalibrated", stats) if budget.value?(nil)
       return unless metrics.value?(nil)
 
       result(name, "inconclusive", "missing budget measurement", stats)
@@ -270,8 +290,9 @@ module CheckRegression
     raise Malformed, "#{path}: #{e.message}"
   end
 
-  def self.exit_status(verdicts, policy)
+  def self.exit_status(verdicts, policy, budgets_only: false)
     return 3 if verdicts["identity_mismatches"].any? || verdicts["summary"].key?("incomparable")
+    return verdicts["summary"].key?("over_budget") ? 1 : 0 if budgets_only
     return 0 unless policy.blocking?
 
     blocked = verdicts["workloads"].any? { |w| w["verdict"] == "inconclusive" || w["blocking_eligible"] }
@@ -282,7 +303,8 @@ module CheckRegression
     baselines = []
     options = { policy: DEFAULT_POLICY }
     parser = OptionParser.new do |o|
-      o.banner = "Usage: check_regression.rb --baseline FILE [--baseline FILE ...] --candidate FILE [options]"
+      o.banner = "Usage: check_regression.rb (--baseline FILE ... | --budgets-only) --candidate FILE [options]"
+      o.on("--budgets-only", "Enforce absolute ceilings without a baseline") { options[:budgets_only] = true }
       o.on("--baseline FILE", "Baseline report; repeat for repeated baseline runs") { |v| baselines << v }
       o.on("--candidate FILE", "Candidate report") { |v| options[:candidate] = v }
       o.on("--policy FILE", "Policy file (default bench/performance-policy.json)") { |v| options[:policy] = v }
@@ -290,7 +312,11 @@ module CheckRegression
       o.on("--summary-json FILE", "Write candidate trend measurements here") { |v| options[:summary] = v }
     end
     parser.parse!(argv.dup)
-    raise Malformed, "--baseline and --candidate are required" if baselines.empty? || options[:candidate].nil?
+    if options[:budgets_only]
+      raise Malformed, "--budgets-only requires --candidate and excludes --baseline" if options[:candidate].nil? || baselines.any?
+    elsif baselines.empty? || options[:candidate].nil?
+      raise Malformed, "--baseline and --candidate are required"
+    end
 
     policy = Policy.new(load_json(options[:policy]))
     reports = baselines.map { |p| Report.new(load_json(p), p) }
@@ -300,7 +326,7 @@ module CheckRegression
     File.write(options[:summary], JSON.pretty_generate(candidate.trend_summary)) if options[:summary]
     File.write(options[:output], json) if options[:output]
     out.puts json
-    exit_status(verdicts, policy)
+    exit_status(verdicts, policy, budgets_only: options[:budgets_only])
   rescue Malformed, OptionParser::ParseError, SystemCallError => e
     err.puts "check_regression: #{e.message}"
     2

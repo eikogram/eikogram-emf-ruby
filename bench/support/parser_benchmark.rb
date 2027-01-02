@@ -182,7 +182,9 @@ module ParserBenchmark
       results = {}
       measure(results, "detect_format") { Eikogram::Emf.detect_format(@bytes) }
       metafile = measure(results, "parse") { Eikogram::Emf.parse(@bytes) }
-      2.times { |pass| measure(results, pass.zero? ? "wire_first_traversal" : "wire_repeated_traversal") { traverse(metafile) } }
+      if metafile.format != :wmf
+        2.times { |pass| measure(results, pass.zero? ? "wire_first_traversal" : "wire_repeated_traversal") { traverse(metafile) } }
+      end
       dump_model = Eikogram::Emf.parse(@bytes)
       measure(results, "dump") { Eikogram::Emf::Visitors::Dump.new.visit_all(dump_model).to_s }
       serialize_model = Eikogram::Emf.parse(@bytes)
@@ -218,6 +220,10 @@ module ParserBenchmark
 
     def collect(samples)
       STAGES.keys.to_h do |stage|
+        if stage.start_with?("wire_") && !samples.first.key?(stage)
+          next [stage, { "status" => "unsupported", "reason" => "WMF records have no EMF wire", "samples_ns" => [] }]
+        end
+
         if stage == "mutation_to_serialize" && !@mutation.supported?
           next [stage, @mutation.metadata.merge("samples_ns" => [], "allocated_objects" => [])]
         end

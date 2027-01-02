@@ -50,55 +50,29 @@ the library exposes no build metadata, so a filename does not establish a releas
 The exit status is 1 when any warm or cold fixture child failed, timed out, exceeded the RSS ceiling or produced an invalid
 result (the JSON is still written with a `failures` list).
 
-## CI smoke benchmark
+## Parser budget gate
 
-The single-runner [parser benchmark workflow](../.github/workflows/parser-benchmark.yml)
-builds the locked Rust release library, then saves forced Ruby and native reports
-for `spec/fixtures/simple/image1.emf` under `tmp/bench/`. It uses 3 iterations,
-1 warmup, 1 cold run, a 60-second per-fixture deadline and a 2048 MiB
-child-process-group RSS ceiling. Manifest capture uses the same RSS ceiling
-and a 15-second deadline. The native run sets
-`EMF_NATIVE_LIBRARY` to `emf-rs/target/release/libeikogram_emf_ffi.so`. Both reports are
-uploaded as the `parser-benchmark-reports` artifact, including when a benchmark
-fails. This small smoke workload checks reportable runs and makes no speedup
-claim or timing threshold assertion. The workflow creates and uploads a
-single-fixture schema-v2 manifest using the current `FixtureManifest` helpers;
-the manifest and reports preserve the fixture and source identity used by both runs.
+Run `bundle exec rake bench` from the repository root with stable Rust installed.
+The [workflow](../.github/workflows/parser-benchmark.yml) runs the same task
+on pull requests, selected pushes to main, nightly and on manual dispatch.
+It builds the locked release library and runs `bench/parser.rb` with both Ruby
+and native backends on three pinned inputs from `spec/fixtures/manifest.json`:
 
-The equivalent local commands on Linux, after building the native library, are:
+- `spec/fixtures/emf/test-031.emf` (large EMF)
+- `spec/fixtures/simple/image1.emf` (EMF+)
+- `spec/fixtures/wmf/placeable-line.wmf` (WMF, with EMF wire stages unsupported)
 
-```sh
-cargo build --release --locked -p eikogram-emf-ffi --manifest-path emf-rs/Cargo.toml
-mkdir -p tmp/bench
-bundle exec ruby -Ilib <<'RUBY'
-require "json"
-require_relative "spec/support/fixture_manifest"
-root = Dir.pwd
-path = "spec/fixtures/simple/image1.emf"
-entry = FixtureManifest.fixtures(root).find { |fixture| fixture.fetch("path") == path }
-abort "fixture missing from manifest" unless entry
-runner = FixtureManifest::Runner.new(timeout: 15, rss_limit_bytes: 2048 * 1024 * 1024)
-observation = runner.call(File.join(root, path))
-abort "fixture observation failed: #{observation.inspect}" if observation["safety_failure"]
-manifest = {
-  "schema_version" => FixtureManifest::SCHEMA_VERSION,
-  "capture" => FixtureManifest::CAPTURE_METADATA,
-  "backend" => {
-    "name" => "ruby",
-    "ruby_version" => RUBY_VERSION,
-    "bindata_version" => Gem.loaded_specs.fetch("bindata").version.to_s,
-    "parser_source_sha256" => FixtureManifest.source_sha256(root)
-  },
-  "counts" => FixtureManifest.counts([entry]),
-  "fixtures" => [entry.merge(observation)]
-}
-File.write("tmp/bench/manifest-v2.json", JSON.pretty_generate(manifest))
-RUBY
-bundle exec ruby bench/parser.rb --manifest tmp/bench/manifest-v2.json --backend ruby --fixture spec/fixtures/simple/image1.emf --iterations 3 --warmups 1 --cold-runs 1 --timeout 60 --rss-limit-mb 2048 --output tmp/bench/parser-ruby.json
-EMF_NATIVE_LIBRARY="$PWD/emf-rs/target/release/libeikogram_emf_ffi.so" bundle exec ruby bench/parser.rb --manifest tmp/bench/manifest-v2.json --backend native --fixture spec/fixtures/simple/image1.emf --iterations 3 --warmups 1 --cold-runs 1 --timeout 60 --rss-limit-mb 2048 --output tmp/bench/parser-native.json
-```
+The task uses the policy's warmups and minimum samples, one cold run, a
+1200-second series deadline and a 2048 MiB process-group RSS ceiling.
+It runs `bench/check_regression.rb --budgets-only` on each report. This mode
+checks each numeric ceiling independently, even while the relative policy is
+informational. Unset ceilings yield an inconclusive verdict unless a measured
+ceiling is exceeded. Missing budget workloads and benchmark errors fail the job.
 
-On macOS, set the native library path to the built `.dylib` instead.
+The task writes both backends' trend rows to `tmp/bench/summary.json` before
+failing on any `over_budget` verdict. The `perf-budget-override` PR label allows
+these breaches. CI uploads the summary as `bench-summary` and the raw reports
+and verdicts as `parser-benchmark-reports`, including on budget failures.
 
 ## What is measured
 
@@ -190,7 +164,8 @@ native serialization kernel or establish a speedup.
 ## Regression policy and comparator (informational)
 
 `bench/performance-policy.json` is the explicit regression policy. Its `status` is
-`informational`: no performance check blocks anything. It stays informational
+`informational` for baseline comparisons. The absolute CI gate above enforces
+configured ceilings independently. Baseline comparisons stay informational
 until a runner class is chosen, budgets, floors and the noise bound are calibrated, and a
 baseline is committed. The runner identity fields, `absolute_floor_ms` and
 `noise_bound.max_relative_spread` are deliberately `null`; the comparator treats
@@ -199,7 +174,7 @@ them unset. The policy records five warmups, at least 20 samples, median and p95
 and a 10% median alert ratio.
 
 The policy has separate `budgets` for `ruby` and `native`. Each backend covers
-`parse` and `parse_to_serialize` for the CI smoke fixture
+`parse` and `parse_to_serialize` for the EMF+ fixture
 (`spec/fixtures/simple/image1.emf`) and the large representative fixture
 (`spec/fixtures/emf/test-031.emf`). Keys use the full `fixture#stage` name.
 Unlisted workloads keep the relative timing checks alone.
