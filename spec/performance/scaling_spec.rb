@@ -30,9 +30,7 @@ RSpec.describe "Metafile parse and serialization scaling" do
     fixtures.header_bytes(88 + body.bytesize, records + 2) + body
   end
 
-  def wmf_stream(records)
-    # Fixed-size META_TEXTOUT payloads expose the cost of copying the growing output.
-    text = "x" * 512
+  def wmf_stream(records, text)
     prefix = [6 + (text.bytesize / 2), 0x0521, text.bytesize].pack("Vv2") + text
     geometry_file(Array.new(records) { |index| prefix + [0, index].pack("v2") })
   end
@@ -138,7 +136,14 @@ RSpec.describe "Metafile parse and serialization scaling" do
 
   describe "wmf_stream" do
     it "scales linearly from 1,024 to 4,096 distinct text records" do
-      check_growth(wmf_stream(1024), wmf_stream(4096))
+      # Larger META_TEXTOUT payloads expose repeated copies of the growing output.
+      text = "x" * 512
+      check_growth(wmf_stream(1024, text), wmf_stream(4096, text))
+    end
+
+    it "scales linearly from 4,096 to 16,384 short text records" do
+      # Many small records make even a cheap Array#index scan of prior offsets visible.
+      check_growth(wmf_stream(4096, "ab"), wmf_stream(16_384, "ab"))
     end
 
     it "scales linearly from 7,500 to 30,000 points in one polyline" do
