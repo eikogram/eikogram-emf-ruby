@@ -7,6 +7,18 @@ require_relative "../support/wmf_point_arrays"
 RSpec.describe "Metafile parse and serialization scaling" do
   include WmfPointArraysSupport
 
+  def emf_comments(records)
+    fixtures = Eikogram::Emf::SpecSupport::EmfPlusGeneratedFixtures
+    # EMR_COMMENT goes through the general reader. Give each EmfPlusComment
+    # enough private data to expose repeated copies of the growing EMF+ stream.
+    data = "x" * 512
+    type = fixtures.klass(:Comment)::TYPE
+    payloads = Array.new(records) { |index| fixtures.record(type, fixtures.u32(index) + data) }
+    payloads.first.prepend(fixtures.plus_header)
+    payloads.last << fixtures.plus_eof
+    fixtures.emf_file(payloads)
+  end
+
   def emf_stream(records, points = 2)
     fixtures = Eikogram::Emf::SpecSupport::EmfPlusGeneratedFixtures
     header = [4, 28 + (8 * points), 0, 0, records, 1, points].pack("V7")
@@ -30,39 +42,55 @@ RSpec.describe "Metafile parse and serialization scaling" do
   end
 
   def measure
-    started = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID)
+    clock = defined?(Process::CLOCK_THREAD_CPUTIME_ID) ? Process::CLOCK_THREAD_CPUTIME_ID : Process::CLOCK_PROCESS_CPUTIME_ID
+    started = Process.clock_gettime(clock)
     before = GC.stat(:total_allocated_objects)
     result = yield
     allocations = GC.stat(:total_allocated_objects) - before
-    elapsed = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID) - started
+    elapsed = Process.clock_gettime(clock) - started
     [result, { allocations: allocations, seconds: elapsed }]
   end
 
   def sample(bytes)
-    GC.start
     metafile, parse = measure do
       parsed = Eikogram::Emf.parse(bytes)
       yield parsed if block_given?
       parsed
     end
-    GC.start
     output, serialize = measure { Eikogram::Emf.serialize(metafile) }
+    expect(metafile.errors).to be_empty
     expect(output).to eq(bytes)
     { parse: parse, serialize: serialize }
+  end
+
+  def baseline_mean(runs, operation, metric)
+    runs.sum { |run| run[operation][metric] }.fdiv(runs.size)
+  end
+
+  def trials(small, large, &decode)
+    # Match the amount of input on each side so a short baseline doesn't
+    # dominate the ratio. Alternate which side runs on a freshly swept heap.
+    Array.new(5) do |index|
+      GC.start
+      expanded = sample(large, &decode) if index.even?
+      baseline = Array.new(4) { sample(small, &decode) }
+      expanded ||= sample(large, &decode)
+      [baseline, expanded]
+    end
   end
 
   def check_growth(small, large, &decode)
     # Warm autoloads and generated packers before collecting independent round trips.
     sample(small, &decode)
-    pairs = Array.new(5) { [sample(small, &decode), sample(large, &decode)] }
+    pairs = trials(small, large, &decode)
     # Quadrupling gives 4x linear vs 16x quadratic. Allocations are the primary
-    # signal. Ignore a single unusually fast baseline and use the best large
-    # time so that pauses have to persist across all five trials to trip the gate.
+    # signal. Use the median baseline and the best large time so that pauses
+    # have to persist across all five trials to trip the gate.
     %i[parse serialize].each do |operation|
       allocations = pairs.map do |baseline, expanded|
-        expanded[operation][:allocations].fdiv(baseline[operation][:allocations])
+        expanded[operation][:allocations] / baseline_mean(baseline, operation, :allocations)
       end.sort[2]
-      baseline_time = pairs.map { |baseline, _| baseline[operation][:seconds] }.sort[1]
+      baseline_time = pairs.map { |baseline, _| baseline_mean(baseline, operation, :seconds) }.sort[2]
       fastest_large = pairs.map { |_, expanded| expanded[operation][:seconds] }.min
       seconds = fastest_large.fdiv(baseline_time)
       expect(allocations).to be < 6, "#{operation} allocations grew by #{allocations}x (limit 6x)"
@@ -81,7 +109,7 @@ RSpec.describe "Metafile parse and serialization scaling" do
     allow(self).to receive(:sample).with(:large).and_return(*large)
   end
 
-  it "tolerates two slow serialization samples when allocations scale linearly" do
+  it "tolerates transient serialization delays when allocations scale linearly" do
     stub_serialization_times(0.003, 0.028, 0.048, 0.028, 0.048)
     check_growth(:small, :large)
   end
@@ -92,6 +120,10 @@ RSpec.describe "Metafile parse and serialization scaling" do
   end
 
   describe "emf_stream" do
+    it "scales linearly from 3,072 to 12,288 comments carrying EMF+ data" do
+      check_growth(emf_comments(3072), emf_comments(12_288))
+    end
+
     it "scales linearly from 1,024 to 4,096 distinct polylines" do
       check_growth(emf_stream(1024), emf_stream(4096))
     end
