@@ -296,6 +296,14 @@ RSpec.describe ParserBenchmark::WarmWorker do
   before { File.binwrite(path, bytes) }
   after { FileUtils.remove_entry(tmpdir) }
 
+  it "measures WMF parsing and serialization without trying to traverse EMF wires" do
+    wmf = File.join(ParserBenchmark::ROOT, "spec/fixtures/wmf/placeable-line.wmf")
+    result = described_class.new(path: wmf, sha256: Digest::SHA256.file(wmf).hexdigest, iterations: 1, warmups: 0).call
+    expect(result.dig("validity", "format")).to eq("wmf")
+    expect(result.dig("stages", "wire_first_traversal")).to include("status" => "unsupported", "samples_ns" => [])
+    expect(result.dig("stages", "parse_to_serialize", "samples_ns")).to contain_exactly(a_kind_of(Integer))
+  end
+
   it "measures a real edit on fresh models and preserves the original file and no-edit stages" do
     outputs = []
     edited_models = []

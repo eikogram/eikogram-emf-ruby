@@ -31,13 +31,14 @@ RSpec.describe CheckRegression do
                        "stages" => { "parse" => { "samples_ns" => samples } } }] }.merge(overrides)
   end
 
-  def run_with(baselines, candidate, policy: policy_data, summary: nil)
+  def run_with(baselines, candidate, policy: policy_data, summary: nil, budgets_only: false)
     write = lambda do |name, data|
       File.join(tmpdir, name).tap { |p| File.write(p, data.is_a?(String) ? data : JSON.generate(data)) }
     end
     argv = baselines.each_with_index.flat_map { |b, i| ["--baseline", write.call("b#{i}.json", b)] }
     argv += ["--candidate", write.call("c.json", candidate), "--policy", write.call("p.json", policy)]
     argv += ["--summary-json", summary] if summary
+    argv << "--budgets-only" if budgets_only
     out = StringIO.new
     err = StringIO.new
     status = described_class.run(argv, out: out, err: err)
@@ -60,6 +61,28 @@ RSpec.describe CheckRegression do
     it "accepts equality on all three limits even when p95 is above the median ceiling" do
       status, result, = run_with([report(10), report(10)], candidate, policy: policy)
       expect([status, verdict(result)["verdict"]]).to eq([0, "ok"])
+    end
+
+    it "enforces a calibrated ceiling without a baseline, even while other ceilings are unset" do
+      limits["max_peak_rss_mb"] = nil
+      status, result, = run_with([], candidate, policy: policy, budgets_only: true)
+      expect([status, verdict(result)["verdict"]]).to eq([0, "inconclusive"])
+
+      limits["max_allocated_objects"] = 499
+      path = File.join(tmpdir, "summary.json")
+      status, result, = run_with([], candidate, policy: policy, budgets_only: true, summary: path)
+      expect([status, verdict(result)["verdict"]]).to eq([1, "over_budget"])
+      expect(JSON.parse(File.read(path)).first).to include("allocated_objects" => 500)
+    end
+
+    it "rejects a missing budget workload in the absolute gate" do
+      candidate["fixtures"].clear
+      expect(run_with([], candidate, policy: policy, budgets_only: true)).to match([2, nil, /missing budget workload/])
+    end
+
+    it "requires a measurement for every configured ceiling in the gate" do
+      candidate["fixtures"].first.delete("memory")
+      expect(run_with([], candidate, policy: policy, budgets_only: true)).to match([2, nil, /missing measurement.*max_peak_rss_mb/])
     end
 
     { "max_peak_rss_mb" => 63.99, "max_allocated_objects" => 499, "max_median_ms" => 9.99 }.each do |key, limit|
