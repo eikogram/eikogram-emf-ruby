@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "status": "informational",
-  "status_note": "Informational until a runner class is chosen, floors and the noise bound are calibrated, and bench/baseline.json is committed. Only then may status become blocking.",
+  "status_note": "Informational until a runner class is chosen, budgets, floors and the noise bound are calibrated, and bench/baseline.json is committed. Only then may status become blocking.",
   "runner": {
     "os": null,
     "arch": null,
@@ -21,6 +21,20 @@
   },
   "statistics": ["median", "p95"],
   "alert_ratio": 0.10,
+  "budgets": {
+    "ruby": {
+      "spec/fixtures/simple/image1.emf#parse": { "max_peak_rss_mb": null, "max_allocated_objects": null, "max_median_ms": null },
+      "spec/fixtures/simple/image1.emf#parse_to_serialize": { "max_peak_rss_mb": null, "max_allocated_objects": null, "max_median_ms": null },
+      "spec/fixtures/emf/test-031.emf#parse": { "max_peak_rss_mb": null, "max_allocated_objects": null, "max_median_ms": null },
+      "spec/fixtures/emf/test-031.emf#parse_to_serialize": { "max_peak_rss_mb": null, "max_allocated_objects": null, "max_median_ms": null }
+    },
+    "native": {
+      "spec/fixtures/simple/image1.emf#parse": { "max_peak_rss_mb": null, "max_allocated_objects": null, "max_median_ms": null },
+      "spec/fixtures/simple/image1.emf#parse_to_serialize": { "max_peak_rss_mb": null, "max_allocated_objects": null, "max_median_ms": null },
+      "spec/fixtures/emf/test-031.emf#parse": { "max_peak_rss_mb": null, "max_allocated_objects": null, "max_median_ms": null },
+      "spec/fixtures/emf/test-031.emf#parse_to_serialize": { "max_peak_rss_mb": null, "max_allocated_objects": null, "max_median_ms": null }
+    }
+  },
   "absolute_floor_ms": {
     "default": null,
     "per_workload": {}

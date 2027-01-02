@@ -31,12 +31,13 @@ RSpec.describe CheckRegression do
                        "stages" => { "parse" => { "samples_ns" => samples } } }] }.merge(overrides)
   end
 
-  def run_with(baselines, candidate, policy: policy_data)
+  def run_with(baselines, candidate, policy: policy_data, summary: nil)
     write = lambda do |name, data|
       File.join(tmpdir, name).tap { |p| File.write(p, data.is_a?(String) ? data : JSON.generate(data)) }
     end
     argv = baselines.each_with_index.flat_map { |b, i| ["--baseline", write.call("b#{i}.json", b)] }
     argv += ["--candidate", write.call("c.json", candidate), "--policy", write.call("p.json", policy)]
+    argv += ["--summary-json", summary] if summary
     out = StringIO.new
     err = StringIO.new
     status = described_class.run(argv, out: out, err: err)
@@ -44,6 +45,91 @@ RSpec.describe CheckRegression do
   end
 
   def verdict(result) = result.fetch("workloads").first
+
+  context "with absolute budgets" do
+    let(:limits) { { "max_peak_rss_mb" => 64, "max_allocated_objects" => 500, "max_median_ms" => 10 } }
+    let(:policy) { policy_data.merge("budgets" => { "ruby" => { workload => limits } }) }
+    let(:candidate) do
+      data = report(10, "revision" => { "git_sha" => "a" * 40 })
+      fixture = data["fixtures"].first
+      fixture["memory"] = { "peak_rss_kb" => 64 * 1024 }
+      fixture["stages"]["parse"] = { "samples_ns" => ([10 * ms] * 18) + [11 * ms, 12 * ms], "allocated_objects_median" => 500 }
+      data
+    end
+
+    it "accepts equality on all three limits even when p95 is above the median ceiling" do
+      status, result, = run_with([report(10), report(10)], candidate, policy: policy)
+      expect([status, verdict(result)["verdict"]]).to eq([0, "ok"])
+    end
+
+    { "max_peak_rss_mb" => 63.99, "max_allocated_objects" => 499, "max_median_ms" => 9.99 }.each do |key, limit|
+      it "reports over_budget for #{key} even without calibrated noise or repeated baselines" do
+        limits[key] = limit
+        policy["noise_bound"]["max_relative_spread"] = nil
+        status, result, = run_with([report(10)], candidate, policy: policy)
+        expect(status).to eq(0)
+        expect(verdict(result)).to include("verdict" => "over_budget", "reason" => include(key), "blocking_eligible" => true)
+      end
+    end
+
+    it "uses the matching backend and workload and blocks a breach even on noisy baselines" do
+      candidate["backend"] = "native"
+      policy["budgets"]["native"] = { workload => limits.merge("max_allocated_objects" => 400) }
+      policy.merge!("status" => "blocking", "runner" => { "os" => "Linux" })
+      baselines = [10, 12].map { |time| report(time, "backend" => "native") }
+      status, result, = run_with(baselines, candidate, policy: policy)
+      expect([status, verdict(result)["verdict"]]).to eq([1, "over_budget"])
+    end
+
+    it "still alerts on a relative slowdown within budget" do
+      _, result, = run_with([report(8), report(8)], candidate, policy: policy)
+      expect(verdict(result)["verdict"]).to eq("alert")
+    end
+
+    it "does not pass a partially calibrated budget or an unavailable measurement" do
+      candidate["fixtures"].first["memory"]["peak_rss_kb"] = nil
+      _, missing, = run_with([report(10), report(10)], candidate, policy: policy)
+      expect(verdict(missing)).to include("verdict" => "inconclusive", "reason" => "missing budget measurement")
+      limits["max_peak_rss_mb"] = nil
+      _, partial, = run_with([report(10), report(10)], candidate, policy: policy)
+      expect(verdict(partial)).to include("verdict" => "inconclusive", "reason" => "budget uncalibrated")
+    end
+
+    it "rejects invalid limits instead of silently disabling a check" do
+      limits["max_peak_rss_mb"] = "64"
+      expect(run_with([report(10)], candidate, policy: policy)).to match([2, nil, /max_peak_rss_mb/])
+    end
+
+    it "writes sorted candidate trend rows separately from verdicts, omitting unsupported stages" do
+      path = File.join(tmpdir, "trends.json")
+      fixture = candidate["fixtures"].first
+      fixture["memory"]["peak_rss_kb"] += 512
+      fixture["stages"]["dump"] = { "samples_ns" => [ms], "allocated_objects_median" => 2.5 }
+      fixture["stages"]["mutation_to_serialize"] = { "status" => "unsupported", "samples_ns" => [] }
+      _, result, = run_with([report(10)], candidate, policy: policy, summary: path)
+      expect(result["summary"]).to eq("over_budget" => 1)
+      rows = JSON.parse(File.read(path))
+      expect(rows.map { |row| row["path"] }).to eq(%w[dump parse])
+      expect(rows.first["allocated_objects"]).to eq(2.5)
+      expect(rows.last).to eq(
+        "repo" => "eikogram/eikogram-emf-ruby", "path" => "parse", "fixture" => fixture["path"], "fixture_sha256" => "aa",
+        "revision" => "a" * 40, "runner" => { "os" => "Linux", "arch" => "x86_64", "cpu_count" => 4, "cpu_model" => "cpu",
+                                              "backend" => "ruby", "ruby_platform" => "x86_64-linux", "ruby_version" => nil },
+        "median_ms" => 10, "p95_ms" => 11, "peak_rss_mb" => 64.5, "allocated_objects" => 500
+      )
+    end
+  end
+
+  it "ships uncalibrated budgets only for the smoke and large fixture's parse and parse_to_serialize stages on each backend" do
+    policy = JSON.parse(File.read(described_class::DEFAULT_POLICY))
+    names = %w[simple/image1.emf emf/test-031.emf].product(%w[parse parse_to_serialize])
+    expected = names.to_h do |file, stage|
+      ["spec/fixtures/#{file}##{stage}", { "max_peak_rss_mb" => nil, "max_allocated_objects" => nil, "max_median_ms" => nil }]
+    end
+    expect(policy["budgets"]).to eq("ruby" => expected, "native" => expected)
+    _, result, = run_with([report(10)], report(10), policy: policy)
+    expect(verdict(result)).to include("verdict" => "inconclusive", "reason" => "budget uncalibrated")
+  end
 
   it "reports ok when the candidate is within the alert ratio" do
     status, result, = run_with([report(10.0), report(10.1)], report(10.5))
