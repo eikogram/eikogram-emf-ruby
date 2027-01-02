@@ -266,6 +266,18 @@ eikogram gems use too.
   # Serialise the model back to binary
   bytes = Eikogram::Emf.serialize(metafile)
 
+=== Preserved records
+
+`metafile.diagnostics` reports unknown WMF functions, unknown or reserved EMF+
+records, StrokeFillPath and compressed SetTSClip with `disposition` set to
+`:preserved_unknown`. These records round-trip byte for byte. Each diagnostic
+gives the `format`, `record_code`, `record_type` and absolute `byte_offset`.
+For EMF+ the one-based `record_index` identifies the enclosing EMR_COMMENT.
+
+Use `diagnostic.disposition` to distinguish these records from parse recovery.
+For compatibility, `diagnostic.to_h` still reports `:preserved_raw` for both.
+EMF diagnostics retain their existing dispositions.
+
 === Reading field values without BinData
 
 `record.values` returns a record's field values as a frozen, plain Ruby object

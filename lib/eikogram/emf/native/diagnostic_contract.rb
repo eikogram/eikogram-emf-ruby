@@ -57,7 +57,7 @@ module Eikogram
             count, identifier = @input.unpack("V2", offset: record.offset + 8)
             next unless count >= 4 && identifier == Emr::Parser::EMF_PLUS_IDENTIFIER
 
-            @input.byteslice(record.offset + 16, length - 16)
+            @input.byteslice(record.offset + 16, [count - 4, length - 16].min)
           end
         end
 

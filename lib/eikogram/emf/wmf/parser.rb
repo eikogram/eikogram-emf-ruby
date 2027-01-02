@@ -37,7 +37,7 @@ module Eikogram
 
             kind = Model::Diagnostic::UNSUPPORTED_RECORD unless decoded.key?(record.type_id & 0xFF)
             Model::Diagnostic.new(format: :wmf, record_index: index + 1, record_code: record.type_id,
-                                  byte_offset: record.offset, disposition: :preserved_raw, kind: kind)
+                                  byte_offset: record.offset, disposition: kind ? :preserved_unknown : :preserved_raw, kind: kind)
           end
         end
 
